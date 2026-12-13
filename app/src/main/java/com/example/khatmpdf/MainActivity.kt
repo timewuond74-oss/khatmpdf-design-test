@@ -1086,7 +1086,6 @@ class MainActivity : Activity() {
                             confidence = extraction.confidence
                             blocksUsed = extraction.blocksUsed
                         }
-                        scanIncomplete = originalPathIncomplete || imageProgress < 100
                     } finally { bitmap.recycle() }
                 }
             } catch (e: Exception) {
