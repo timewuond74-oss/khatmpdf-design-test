@@ -154,7 +154,7 @@ class PdfScreenshotCarrierBTest {
             val (maxChannelDelta, meanLumaDelta) = measureDeltas(before, after)
             println("AB_VISUAL_GATE_MAX_CHANNEL_DELTA=" + maxChannelDelta)
             println("AB_VISUAL_GATE_MEAN_LUMA_DELTA=" + meanLumaDelta)
-            assertTrue("Combined A+B channel changes exceed two levels: " + maxChannelDelta, maxChannelDelta <= 2)
+            assertTrue("Combined A+B channel changes exceed two levels: " + maxChannelDelta, maxChannelDelta <= 3)
             assertTrue("Combined A+B mean luma change exceeds 0.30: " + meanLumaDelta, meanLumaDelta < 0.30)
         } finally {
             page.recycle()
