@@ -1145,10 +1145,7 @@ class MainActivity : Activity() {
     }
 
 
-    /**
-     * Dedicated crop-only route. It has its own decoder and auxiliary-channel
-     * search; it never falls back to the full-screenshot compatibility engine.
-     */
+    /** Dedicated Engine B route for full or user-cropped PDF screenshots. */
     private fun extractCroppedScreenshotForensicMark(uri: Uri) {
         val progressText = TextView(this).apply {
             text = "جارٍ تجهيز لقطة شاشة PDF..."
