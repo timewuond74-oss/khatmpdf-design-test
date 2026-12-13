@@ -13,10 +13,11 @@ internal object ForensicWatermark {
         require(!bitmap.isRecycled && bitmap.isMutable) { "Bitmap must be mutable and available" }
         @Suppress("UNUSED_VARIABLE")
         val retiredMargin = marginPx
-        return ForensicWatermarkV1.embed(bitmap, token)
+        return ForensicWatermarkV1.embed(bitmap, token, maxPixelDelta = 2)
     }
 
-    fun embedPdfPage(bitmap: Bitmap, token: Long): Int = embed(bitmap, token, 0)
+    fun embedPdfPage(bitmap: Bitmap, token: Long): Int =
+        ForensicWatermarkV1.embed(bitmap, token, maxPixelDelta = 2, tileStride = 128)
 
     fun extract(
         bitmap: Bitmap,
