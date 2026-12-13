@@ -175,10 +175,16 @@ internal object ForensicWatermarkAuxiliary {
             // Quarter-block phase steps include the 24px planting margin at
             // native scale and its scaled counterpart (~9px) in phone captures.
             val step = maxOf(1.0, blockSpan * 0.25)
-            var phaseY = 0.0
-            while (phaseY < tileSpan && System.nanoTime() < deadline) {
-                var phaseX = 0.0
-                while (phaseX < tileSpan && System.nanoTime() < deadline) {
+            // Probe the expected planting-margin phase first. The former
+            // zero-origin quarter-block sweep could permanently miss the exact
+            // planted phase (113px at native scale is not divisible by 8px).
+            // Keep every legacy phase as a fallback for arbitrary screenshot crops.
+            val preferredPhase = (ForensicWatermarkV3.DEFAULT_IMAGE_MARGIN_PX * scale) % tileSpan
+            val phaseCandidates = auxiliaryPhaseCandidates(tileSpan, step, preferredPhase)
+            for (phaseY in phaseCandidates) {
+                if (System.nanoTime() >= deadline) break
+                for (phaseX in phaseCandidates) {
+                    if (System.nanoTime() >= deadline) break
                     val ones = IntArray(64)
                     val zeros = IntArray(64)
                     var tilesVoted = 0
@@ -227,10 +233,7 @@ internal object ForensicWatermarkAuxiliary {
                             return Extraction(votedMatch.token, votedMatch.confidence, votedCount)
                         }
                     }
-
-                    phaseX += step
                 }
-                phaseY += step
             }
             onProgress?.invoke(((idx + 1) * 100 / sortedScales.size).coerceIn(1, 99))
         }
@@ -286,6 +289,22 @@ internal object ForensicWatermarkAuxiliary {
             }
         }
         return Rect(0, 0, width, height)
+    }
+
+    private fun auxiliaryPhaseCandidates(
+        tileSpan: Double,
+        step: Double,
+        preferredPhase: Double
+    ): List<Double> {
+        val phases = ArrayList<Double>()
+        val preferred = preferredPhase.coerceIn(0.0, tileSpan - 1e-6)
+        phases.add(preferred)
+        var phase = 0.0
+        while (phase < tileSpan) {
+            if (kotlin.math.abs(phase - preferred) > 1e-6) phases.add(phase)
+            phase += step
+        }
+        return phases
     }
 
     private fun readTile(
