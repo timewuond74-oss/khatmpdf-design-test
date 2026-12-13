@@ -4,10 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sqrt
 
+/**
+ * Independent low-frequency carrier intended to survive screenshot downscaling.
+ * The validated V1/V3 carrier is always planted first and is not modified here.
+ */
 internal object ForensicWatermarkAuxiliary {
     private const val BLOCK = 32
     private const val GRID = 8
@@ -16,7 +19,7 @@ internal object ForensicWatermarkAuxiliary {
     private const val COEFF_A_V = 2
     private const val COEFF_B_U = 2
     private const val COEFF_B_V = 1
-    private const val TARGET_DIFFERENCE = 135.0
+    private const val TARGET_DIFFERENCE = 96.0
 
     data class Extraction(val token: Long, val confidence: Double, val blocksUsed: Int)
     private data class TileRead(val bits: Long, val validMask: Long, val validBlocks: Int)
@@ -47,11 +50,14 @@ internal object ForensicWatermarkAuxiliary {
         return Basis(cosine, norm, difference)
     }
 
+    /** Call only after the original V1/V3 embedding has completed successfully. */
     fun embed(bitmap: Bitmap, token: Long, marginPx: Int): Int {
         require(!bitmap.isRecycled && bitmap.isMutable) { "Bitmap must be mutable and available" }
-        val margin = minOf(marginPx.coerceAtLeast(0), 48)
+        val margin = marginPx.coerceAtLeast(0)
         val right = bitmap.width - margin
         val bottom = bitmap.height - margin
+        // Keep legacy protection available for small images; the auxiliary
+        // carrier is omitted when a complete 256x256 tile cannot fit.
         if (right - margin < TILE || bottom - margin < TILE) return 0
 
         val transform = basis()
@@ -75,6 +81,7 @@ internal object ForensicWatermarkAuxiliary {
             }
             top += TILE
         }
+        require(embedded >= 64) { "تعذر زرع وحدات القناة المساعدة في تفاصيل الصورة" }
         return embedded
     }
 
@@ -110,6 +117,11 @@ internal object ForensicWatermarkAuxiliary {
         return true
     }
 
+    /**
+     * Screenshot-only decoder. It probes likely page centers and scale ratios,
+     * then verifies complete 64-bit codewords against the recipient registry.
+     * It never writes to the bitmap and never invokes the V1 decoder.
+     */
     fun extract(
         bitmap: Bitmap,
         knownTokens: Set<Long>,
@@ -117,137 +129,248 @@ internal object ForensicWatermarkAuxiliary {
         onDiagnostic: ((String) -> Unit)? = null,
         maxDurationMs: Long = 20_000L
     ): Extraction? {
-        if (knownTokens.isEmpty() || bitmap.isRecycled || bitmap.width < 64 || bitmap.height < 64) {
+        if (knownTokens.isEmpty() || bitmap.isRecycled ||
+            bitmap.width <= 0 || bitmap.height <= 0 ||
+            bitmap.width.toLong() * bitmap.height.toLong() > Int.MAX_VALUE.toLong()) {
             onProgress?.invoke(100)
-            onDiagnostic?.invoke("الصورة صغيرة جدًا أو لا توجد سجلات مستلمين")
+            onDiagnostic?.invoke("لا توجد معرّفات مسجلة أو أن الصورة غير صالحة أو تتجاوز حدود الذاكرة الآمنة")
             return null
         }
-
         val startedNs = System.nanoTime()
-        val deadline = startedNs + maxDurationMs * 1_000_000L
+        val deadline = if (maxDurationMs > 0L) startedNs + maxDurationMs * 1_000_000L else Long.MAX_VALUE
+        var geometryProbes = 0
+        var geometryReadable = 0
+        var geometryBestScore = Double.POSITIVE_INFINITY
+        var geometryBestScale = 0.0
+        var geometryBestPhaseX = 0
+        var geometryBestPhaseY = 0
         val transform = basis()
-        val width = bitmap.width
-        val height = bitmap.height
-        val rowPixels = IntArray(width)
-        val luminance = FloatArray(width * height)
-        for (y in 0 until height) {
-            bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1)
-            val rowOffset = y * width
-            for (x in 0 until width) luminance[rowOffset + x] = luma(rowPixels[x]).toFloat()
+        val rowPixels = IntArray(bitmap.width)
+        val luminance = FloatArray(bitmap.width * bitmap.height)
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(rowPixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+            val rowOffset = y * bitmap.width
+            for (x in 0 until bitmap.width) luminance[rowOffset + x] = luma(rowPixels[x]).toFloat()
         }
-
         val encoded = knownTokens.map { it to encodeToken(it) }
-        val page = detectPageBounds(luminance, width, height)
-
-        val priorityScales = mutableListOf<Double>()
-        var s = 0.22
-        while (s <= 1.02) {
-            priorityScales.add(s)
-            s += 0.015
+        val scales = ArrayList<Double>()
+        var s = 0.25
+        // Screenshot resizing ratios are rarely neat tenths. A 0.01 step
+        // limits accumulated drift to about 2.6 px across a 256 px tile.
+        while (s <= 1.0001) {
+            scales.add(s)
+            s += 0.01
         }
-        // Native-resolution originals and the common PDF-to-phone scale are
-        // tested first. The previous ordering spent most of the time budget
-        // exploring unrelated scales before reaching either exact test geometry.
-        val sortedScales = priorityScales.sortedWith(
-            compareBy<Double> {
-                when {
-                    abs(it - 1.0) <= 0.008 -> 0
-                    abs(it - 0.37) <= 0.008 -> 1
-                    else -> 2
-                }
-            }.thenBy {
-                when {
-                    abs(it - 1.0) <= 0.008 -> abs(it - 1.0)
-                    abs(it - 0.37) <= 0.008 -> abs(it - 0.37)
-                    else -> abs(it - 0.37) + 1.0
-                }
-            }
-        )
+        // Locate the document surface first. Candidate coordinates are then
+        // expressed relative to that surface, not the phone screenshot canvas.
+        // This makes the search invariant to removal of status bars, margins,
+        // and other crop offsets. If no clear page/background boundary exists,
+        // the full bitmap is used as a conservative fallback.
+        // A detected page is only a search hint. If detection is ambiguous,
+        // detectPageBounds returns the full bitmap; it never rejects the image.
+        val page = detectPageBounds(luminance, bitmap.width, bitmap.height)
+        var completed = 0
 
-        var probes = 0
-
-        for ((idx, scale) in sortedScales.withIndex()) {
+        // Geometry-linked first probe: embed() plants the first auxiliary tile
+        // at (margin, margin), then repeats every TILE source pixels. A crop
+        // that removes only the outer page frame preserves this first interior
+        // tile. Map that known planting coordinate through the screenshot scale
+        // and allow a small translation for the pixels removed by the crop.
+        val plantingMargin = ForensicWatermarkV3.DEFAULT_IMAGE_MARGIN_PX.toDouble()
+        val mappedScales = scales.filter { it in 0.34..0.40 }.sortedBy { kotlin.math.abs(it - 0.37) }
+        var globalBestQuality = Double.POSITIVE_INFINITY
+        var globalBestScale = 0.0
+        var globalBestPhaseX = 0
+        var globalBestPhaseY = 0
+        for ((scaleIndex, scale) in mappedScales.withIndex()) {
             if (System.nanoTime() >= deadline) break
             val tileSpan = TILE * scale
-            val blockSpan = BLOCK * scale
-            if (page.width() < tileSpan * 0.75 || page.height() < tileSpan * 0.75) continue
+            val cropTolerance = maxOf(32.0, BLOCK * scale * 1.5)
+            val phaseLimit = cropTolerance.toInt()
+            val baseX = page.left + plantingMargin * scale
+            val baseY = page.top + plantingMargin * scale
 
-            // Quarter-block phase steps include the 24px planting margin at
-            // native scale and its scaled counterpart (~9px) in phone captures.
-            val step = maxOf(1.0, blockSpan * 0.25)
-            // Probe the expected planting-margin phase first. The former
-            // zero-origin quarter-block sweep could permanently miss the exact
-            // planted phase (113px at native scale is not divisible by 8px).
-            // Keep every legacy phase as a fallback for arbitrary screenshot crops.
-            val preferredPhase = (ForensicWatermarkV3.DEFAULT_IMAGE_MARGIN_PX * scale) % tileSpan
-            val phaseCandidates = auxiliaryPhaseCandidates(tileSpan, step, preferredPhase)
-            for (phaseY in phaseCandidates) {
+            // First perform a cheap coarse phase scan. Keep the most plausible
+            // alignment, then refine only its immediate neighbourhood at 1 px.
+            // Allow outer-frame trims up to 32 screenshot pixels. An 8 px
+            // coarse grid plus a 5 px local refinement covers every offset
+            // while keeping the number of tile reads near the previous scan.
+            var bestPhaseX = 0
+            var bestPhaseY = 0
+            var bestQuality = Double.POSITIVE_INFINITY
+            for (phaseY in -phaseLimit..phaseLimit step 8) {
                 if (System.nanoTime() >= deadline) break
-                for (phaseX in phaseCandidates) {
+                for (phaseX in -phaseLimit..phaseLimit step 8) {
                     if (System.nanoTime() >= deadline) break
-                    val ones = IntArray(64)
-                    val zeros = IntArray(64)
-                    var tilesVoted = 0
-
-                    var ty = page.top + phaseY
-                    while (ty + tileSpan * 0.6 <= page.bottom) {
-                        var tx = page.left + phaseX
-                        while (tx + tileSpan * 0.6 <= page.right) {
-                            probes++
-                            val read = readTile(luminance, width, height, tx, ty, scale, transform)
-                            if (read != null) {
-                                tilesVoted++
-                                for (bitIdx in 0 until 64) {
-                                    if (((read.validMask ushr bitIdx) and 1L) != 0L) {
-                                        if (((read.bits ushr bitIdx) and 1L) != 0L) ones[bitIdx]++
-                                        else zeros[bitIdx]++
-                                    }
-                                }
-                                val singleMatch = match(read.bits, read.validMask, encoded)
-                                if (singleMatch != null) {
-                                    onProgress?.invoke(100)
-                                    onDiagnostic?.invoke("تم استخراج البصمة بنجاح (مقياس ${String.format("%.2f", scale)}، بلاطات: $tilesVoted)")
-                                    return singleMatch
-                                }
-                            }
-                            tx += tileSpan
-                        }
-                        ty += tileSpan
+                    val originX = baseX + phaseX
+                    val originY = baseY + phaseY
+                    if (originX < page.left || originY < page.top ||
+                        originX + tileSpan > page.right || originY + tileSpan > page.bottom) continue
+                    geometryProbes++
+                    val bits = readTile(luminance, bitmap.width, bitmap.height,
+                        originX, originY, scale, transform) ?: continue
+                    geometryReadable++
+                    val match = match(bits.bits, bits.validMask, encoded)
+                    if (match != null) {
+                        onProgress?.invoke(100)
+                        onDiagnostic?.invoke("تم التحقق من العلامة وفق إحداثيات الزرع الأصلية مع تصحيح إزاحة القص")
+                        return match
                     }
+                    val quality = alignmentQuality(bits, encoded)
+                    if (quality < bestQuality) {
+                        bestQuality = quality
+                        bestPhaseX = phaseX
+                        bestPhaseY = phaseY
+                    }
+                    if (quality < geometryBestScore) {
+                        geometryBestScore = quality
+                        geometryBestScale = scale
+                        geometryBestPhaseX = phaseX
+                        geometryBestPhaseY = phaseY
+                    }
+                    if (quality < globalBestQuality) {
+                        globalBestQuality = quality
+                        globalBestScale = scale
+                        globalBestPhaseX = phaseX
+                        globalBestPhaseY = phaseY
+                    }
+                }
+            }
 
-                    if (tilesVoted >= 2) {
-                        var votedBits = 0L
-                        var votedMask = 0L
-                        var votedCount = 0
-                        for (i in 0 until 64) {
-                            if (ones[i] + zeros[i] > 0) {
-                                votedMask = votedMask or (1L shl i)
-                                votedCount++
-                                if (ones[i] > zeros[i]) votedBits = votedBits or (1L shl i)
-                            }
-                        }
-                        val votedMatch = match(votedBits, votedMask, encoded)
-                        if (votedMatch != null) {
+            if (bestQuality.isFinite() && System.nanoTime() < deadline) {
+                for (phaseY in (bestPhaseY - 5)..(bestPhaseY + 5)) {
+                    if (System.nanoTime() >= deadline) break
+                    for (phaseX in (bestPhaseX - 5)..(bestPhaseX + 5)) {
+                        if (System.nanoTime() >= deadline) break
+                        if (phaseX !in -phaseLimit..phaseLimit || phaseY !in -phaseLimit..phaseLimit) continue
+                        val originX = baseX + phaseX
+                        val originY = baseY + phaseY
+                        if (originX < page.left || originY < page.top ||
+                            originX + tileSpan > page.right || originY + tileSpan > page.bottom) continue
+                        geometryProbes++
+                        val bits = readTile(luminance, bitmap.width, bitmap.height,
+                            originX, originY, scale, transform) ?: continue
+                        geometryReadable++
+                        val match = match(bits.bits, bits.validMask, encoded)
+                        if (match != null) {
                             onProgress?.invoke(100)
-                            onDiagnostic?.invoke("تم استخراج البصمة بالتصويت الجماعي من $tilesVoted بلاطات (مقياس ${String.format("%.2f", scale)})")
-                            return Extraction(votedMatch.token, votedMatch.confidence, votedCount)
+                            onDiagnostic?.invoke("تم استخراج العلامة بعد تحسين محاذاة القص بدقة بكسل واحد")
+                            return match
                         }
                     }
                 }
             }
-            onProgress?.invoke(((idx + 1) * 100 / sortedScales.size).coerceIn(1, 99))
+            onDiagnostic?.invoke(
+                "محاذاة القص: مقياس ${String.format("%.3f", scale)}، قراءات $geometryProbes، صالحة $geometryReadable، أفضل جودة ${if (geometryBestScore.isFinite()) String.format("%.3f", geometryBestScore) else "غير متاحة"}"
+            )
         }
 
+        // Refine the scale itself around the best coarse observation. The
+        // screenshot resize ratio is usually fractional (for example 656/1785),
+        // so a 0.01 scale grid can leave cumulative drift across a 256 px tile.
+        if (globalBestQuality.isFinite() && System.nanoTime() < deadline) {
+            for (scaleStep in -5..5) {
+                if (System.nanoTime() >= deadline) break
+                val refinedScale = globalBestScale + scaleStep * 0.001
+                if (refinedScale !in 0.33..0.41) continue
+                val tileSpan = TILE * refinedScale
+                for (phaseY in (globalBestPhaseY - 2)..(globalBestPhaseY + 2)) {
+                    if (System.nanoTime() >= deadline) break
+                    for (phaseX in (globalBestPhaseX - 2)..(globalBestPhaseX + 2)) {
+                        if (System.nanoTime() >= deadline) break
+                        val originX = page.left + plantingMargin * refinedScale + phaseX
+                        val originY = page.top + plantingMargin * refinedScale + phaseY
+                        if (originX < page.left || originY < page.top ||
+                            originX + tileSpan > page.right || originY + tileSpan > page.bottom) continue
+                        val bits = readTile(luminance, bitmap.width, bitmap.height,
+                            originX, originY, refinedScale, transform) ?: continue
+                        val match = match(bits.bits, bits.validMask, encoded)
+                        if (match != null) {
+                            onProgress?.invoke(100)
+                            onDiagnostic?.invoke("تم استخراج العلامة بعد تحسين المقياس وإزاحة القص")
+                            return match
+                        }
+                    }
+                }
+            }
+        }
+
+        val xCenters = listOf(0.135, 0.279, 0.422, 0.565, 0.709, 0.852)
+        val yCenters = listOf(0.096, 0.198, 0.299, 0.401, 0.502, 0.603, 0.705, 0.806, 0.907)
+        for (scale in scales) {
+            if (System.nanoTime() >= deadline) break
+            val span = BLOCK * scale
+            val tileSpan = TILE * scale
+            if (bitmap.width < tileSpan || bitmap.height < tileSpan) continue
+            // A partial crop shifts the tile origin by an arbitrary amount.
+            // At common phone/PDF scales, search a wider tile-relative phase
+            // window. Keep the fine phase scan for other scales to bound cost.
+            val cropRecoveryScale = scale in 0.30..0.50
+            val phaseExtent = if (cropRecoveryScale) tileSpan / 2.0 else span / 2.0
+            val phaseStep = if (cropRecoveryScale) tileSpan / 2.0 else maxOf(1.0, span / 2.0)
+            var phaseY = -phaseExtent
+            while (phaseY <= phaseExtent + 0.001 && System.nanoTime() < deadline) {
+                var phaseX = -phaseExtent
+                while (phaseX <= phaseExtent + 0.001 && System.nanoTime() < deadline) {
+                    for (cy in yCenters) {
+                        for (cx in xCenters) {
+                            if (System.nanoTime() >= deadline) break
+                            val pageWidth = page.width().toDouble()
+                            val pageHeight = page.height().toDouble()
+                            val originX = (page.left + pageWidth * cx - tileSpan / 2.0 + phaseX)
+                                .toInt().coerceIn(page.left, maxOf(page.left, page.right - tileSpan.toInt()))
+                            val originY = (page.top + pageHeight * cy - tileSpan / 2.0 + phaseY)
+                                .toInt().coerceIn(page.top, maxOf(page.top, page.bottom - tileSpan.toInt()))
+                            val bits = readTile(luminance, bitmap.width, bitmap.height,
+                                originX.toDouble(), originY.toDouble(), scale, transform)
+                                ?: continue
+                            val match = match(bits.bits, bits.validMask, encoded)
+                            if (match != null) {
+                                onProgress?.invoke(100)
+                                onDiagnostic?.invoke("تم التحقق من القناة المساعدة منخفضة التردد")
+                                return match
+                            }
+                        }
+                    }
+                    phaseX += phaseStep
+                }
+                phaseY += phaseStep
+            }
+            completed++
+            onProgress?.invoke((completed * 100 / scales.size).coerceIn(0, 99))
+            onDiagnostic?.invoke("فحص القناة المساعدة — المقياس ${String.format("%.2f", scale)}")
+        }
+        val timedOut = System.nanoTime() >= deadline
+        onProgress?.invoke(if (timedOut) 99 else 100)
         val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
-        onDiagnostic?.invoke("اكتمل الفحص المقاوم للقص خلال ${elapsedMs}ms (محاولات: $probes) دون تطابق")
-        onProgress?.invoke(100)
+        val bestGeometry = if (geometryBestScore.isFinite())
+            "أفضل مرشح: مقياس ${String.format("%.3f", geometryBestScale)}، إزاحة ($geometryBestPhaseX,$geometryBestPhaseY)، جودة ${String.format("%.3f", geometryBestScore)}"
+        else "لم تتوفر قراءة صالحة لمحاذاة هندسية"
+        onDiagnostic?.invoke(
+            "${if (timedOut) "انتهت المهلة" else "اكتمل البحث"} في القناة المساعدة بعد ${elapsedMs}ms؛ حدود الصفحة ${page.width()}×${page.height()} عند (${page.left},${page.top})؛ محاولات المحاذاة $geometryProbes، القراءات الصالحة $geometryReadable؛ $bestGeometry"
+        )
         return null
     }
 
+    /**
+     * Finds the largest connected bright surface on a coarse grid. A white
+     * document page on a darker viewer/background becomes one dominant region.
+     * Cropped images whose page fills the frame naturally resolve to the frame.
+     * If detection is ambiguous, use the complete bitmap rather than guessing.
+     */
     internal fun detectPageBounds(luminance: FloatArray, width: Int, height: Int): Rect {
-        if (width < 32 || height < 32) return Rect(0, 0, width, height)
+        if (width < 32 || height < 32 || luminance.size < width * height) {
+            return Rect(0, 0, width.coerceAtLeast(0), height.coerceAtLeast(0))
+        }
+
+        // Phone screenshots commonly place a bright PDF page on a dark viewer
+        // canvas. In that case the dark-pixel projection is dominated by the
+        // broad outer canvas bands, not by a thin page border. Detect the
+        // contiguous bright surface first, independently on each axis.
+        // The existing dark-edge detector remains the fallback for scans and
+        // images with a bright background.
         fun longestBrightRun(projection: IntArray, orthogonalSize: Int): IntRange? {
-            val threshold = (orthogonalSize * 0.50).toInt()
+            val threshold = (orthogonalSize * 0.55).toInt()
             var bestStart = -1
             var bestEnd = -1
             var start = -1
@@ -274,7 +397,7 @@ internal object ForensicWatermarkAuxiliary {
         for (y in 0 until height) {
             val offset = y * width
             for (x in 0 until width) {
-                if (luminance[offset + x] >= 175f) {
+                if (luminance[offset + x] >= 180f) {
                     brightColumns[x]++
                     brightRows[y]++
                 }
@@ -284,27 +407,141 @@ internal object ForensicWatermarkAuxiliary {
         val brightY = longestBrightRun(brightRows, width)
         if (brightX != null && brightY != null) {
             val candidate = Rect(brightX.first, brightY.first, brightX.last + 1, brightY.last + 1)
-            if (candidate.width() >= width * 0.25 && candidate.height() >= height * 0.25) {
+            val areaRatio = candidate.width().toDouble() * candidate.height() /
+                (width.toDouble() * height.toDouble())
+            val aspect = candidate.width().toDouble() / candidate.height().toDouble()
+            if (candidate.width() >= width * 0.30 &&
+                candidate.height() >= height * 0.30 &&
+                areaRatio in 0.15..0.99 && aspect in 0.40..1.05) {
                 return candidate
             }
         }
-        return Rect(0, 0, width, height)
+
+        // Build dark-pixel projections. A page outline contributes a long,
+        // concentrated run to a small number of columns/rows, while text and
+        // icons contribute shorter, scattered runs.
+        val columns = IntArray(width)
+        val rows = IntArray(height)
+        for (y in 0 until height) {
+            val offset = y * width
+            for (x in 0 until width) {
+                if (luminance[offset + x] < 150f) {
+                    columns[x]++
+                    rows[y]++
+                }
+            }
+        }
+
+        fun candidateRuns(projection: IntArray): List<Int> {
+            val maxValue = projection.maxOrNull() ?: 0
+            if (maxValue <= 0) return emptyList()
+            // Relative threshold adapts to both thin borders and scaled pages.
+            val threshold = maxOf(8, (maxValue * 0.24).toInt())
+            val selected = BooleanArray(projection.size) { projection[it] >= threshold }
+
+            // Bridge tiny antialiasing/gaps in a page edge, but do not join
+            // separate text lines or unrelated UI elements.
+            var i = 0
+            while (i < selected.size) {
+                if (selected[i]) { i++; continue }
+                val gapStart = i
+                while (i < selected.size && !selected[i] && i - gapStart <= 3) i++
+                if (i < selected.size && i - gapStart <= 3 &&
+                    gapStart > 0 && selected[i]) {
+                    for (j in gapStart until i) selected[j] = true
+                }
+            }
+
+            val centers = ArrayList<Int>()
+            i = 0
+            while (i < selected.size) {
+                if (!selected[i]) { i++; continue }
+                val first = i
+                var peak = i
+                while (i < selected.size && selected[i]) {
+                    if (projection[i] > projection[peak]) peak = i
+                    i++
+                }
+                // Use the strongest coordinate within a run. The run itself
+                // may be several pixels wide due to anti-aliasing.
+                if (i - first <= 8) centers.add(peak)
+            }
+            return centers
+        }
+
+        val vertical = candidateRuns(columns)
+        val horizontal = candidateRuns(rows)
+        if (vertical.size < 2 || horizontal.size < 2) return Rect(0, 0, width, height)
+
+        var best: Rect? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+        for (li in 0 until vertical.size - 1) {
+            for (ri in li + 1 until vertical.size) {
+                val left = vertical[li]
+                val right = vertical[ri]
+                val pageWidth = right - left
+                if (pageWidth < width * 0.30) continue
+
+                for (ti in 0 until horizontal.size - 1) {
+                    for (bi in ti + 1 until horizontal.size) {
+                        val top = horizontal[ti]
+                        val bottom = horizontal[bi]
+                        val pageHeight = bottom - top
+                        if (pageHeight < height * 0.30) continue
+                        val aspect = pageWidth.toDouble() / pageHeight.toDouble()
+                        if (aspect !in 0.40..1.05) continue
+
+                        val verticalSupport =
+                            (columns[left].toDouble() + columns[right].toDouble()) /
+                                (2.0 * height.toDouble())
+                        val horizontalSupport =
+                            (rows[top].toDouble() + rows[bottom].toDouble()) /
+                                (2.0 * width.toDouble())
+                        val areaRatio = pageWidth.toDouble() * pageHeight /
+                            (width.toDouble() * height.toDouble())
+                        val aspectPenalty = kotlin.math.abs(aspect - 0.68)
+                        val score = verticalSupport + horizontalSupport +
+                            areaRatio * 0.12 - aspectPenalty * 0.35
+                        if (score > bestScore) {
+                            bestScore = score
+                            best = Rect(left, top, right + 1, bottom + 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        val candidate = best ?: return Rect(0, 0, width, height)
+        val areaRatio = candidate.width().toDouble() * candidate.height() /
+            (width.toDouble() * height.toDouble())
+        // Avoid mistaking a small panel/card for the document page.
+        return if (areaRatio in 0.15..0.99) candidate else Rect(0, 0, width, height)
     }
 
-    private fun auxiliaryPhaseCandidates(
-        tileSpan: Double,
-        step: Double,
-        preferredPhase: Double
-    ): List<Double> {
-        val phases = ArrayList<Double>()
-        val preferred = preferredPhase.coerceIn(0.0, tileSpan - 1e-6)
-        phases.add(preferred)
-        var phase = 0.0
-        while (phase < tileSpan) {
-            if (kotlin.math.abs(phase - preferred) > 1e-6) phases.add(phase)
-            phase += step
+    /**
+     * Lower is better. This score is used only to choose a neighbourhood for
+     * the fine alignment pass; a successful extraction still requires match().
+     */
+    private fun alignmentQuality(bits: TileRead, encoded: List<Pair<Long, Long>>): Double {
+        val available = java.lang.Long.bitCount(bits.validMask)
+        if (available < 40) return Double.POSITIVE_INFINITY
+        var bestErrors = Int.MAX_VALUE
+        var secondErrors = Int.MAX_VALUE
+        for ((_, codeword) in encoded) {
+            val errors = java.lang.Long.bitCount((bits.bits xor codeword) and bits.validMask)
+            if (errors < bestErrors) {
+                secondErrors = bestErrors
+                bestErrors = errors
+            } else if (errors < secondErrors) {
+                secondErrors = errors
+            }
         }
-        return phases
+        // Prefer a strong, unambiguous partial codeword. A tiny tie-breaker
+        // favours observations with more complete blocks.
+        val ambiguityPenalty = if (secondErrors == Int.MAX_VALUE) 1.0 else
+            (1.0 / (1 + (secondErrors - bestErrors).coerceAtLeast(0)))
+        return bestErrors.toDouble() / available + ambiguityPenalty * 0.001 -
+            available.toDouble() * 0.000001
     }
 
     private fun readTile(
@@ -325,6 +562,8 @@ internal object ForensicWatermarkAuxiliary {
                 val bitIndex = by * GRID + bx
                 if (!sampleBlock(luminance, width, height,
                         left + bx * BLOCK * scale, top + by * BLOCK * scale, scale, values)) {
+                    // A crop may cut through a tile. Keep the readable blocks
+                    // rather than discarding the entire 64-bit observation.
                     continue
                 }
                 var diff = 0.0
@@ -334,7 +573,7 @@ internal object ForensicWatermarkAuxiliary {
                 if (diff >= 0.0) word = word or (1L shl bitIndex)
             }
         }
-        return if (validBlocks >= 42) TileRead(word, validMask, validBlocks) else null
+        return if (validBlocks >= 40) TileRead(word, validMask, validBlocks) else null
     }
 
     private fun sampleBlock(
@@ -353,12 +592,14 @@ internal object ForensicWatermarkAuxiliary {
                 if (px < 0.0 || py < 0.0 || px >= width - 1.0 || py >= height - 1.0) return false
                 val x0 = px.toInt()
                 val y0 = py.toInt()
+                val x1 = x0 + 1
+                val y1 = y0 + 1
                 val fx = px - x0
                 val fy = py - y0
                 val p00 = luminance[y0 * width + x0].toDouble()
-                val p10 = luminance[y0 * width + x0 + 1].toDouble()
-                val p01 = luminance[(y0 + 1) * width + x0].toDouble()
-                val p11 = luminance[(y0 + 1) * width + x0 + 1].toDouble()
+                val p10 = luminance[y0 * width + x1].toDouble()
+                val p01 = luminance[y1 * width + x0].toDouble()
+                val p11 = luminance[y1 * width + x1].toDouble()
                 val topValue = p00 * (1.0 - fx) + p10 * fx
                 val bottomValue = p01 * (1.0 - fx) + p11 * fx
                 out[y * BLOCK + x] = topValue * (1.0 - fy) + bottomValue * fy
@@ -369,45 +610,23 @@ internal object ForensicWatermarkAuxiliary {
 
     private fun match(observed: Long, validMask: Long, encoded: List<Pair<Long, Long>>): Extraction? {
         val available = java.lang.Long.bitCount(validMask)
-        if (available < 42) return null
-
-        for (shiftY in 0 until GRID) {
-            for (shiftX in 0 until GRID) {
-                var rotatedWord = 0L
-                var rotatedMask = 0L
-                for (y in 0 until GRID) {
-                    for (x in 0 until GRID) {
-                        val srcBit = ((y + shiftY) % GRID) * GRID + ((x + shiftX) % GRID)
-                        if (((validMask ushr srcBit) and 1L) != 0L) {
-                            val dstMask = 1L shl (y * GRID + x)
-                            rotatedMask = rotatedMask or dstMask
-                            if (((observed ushr srcBit) and 1L) != 0L) {
-                                rotatedWord = rotatedWord or dstMask
-                            }
-                        }
-                    }
-                }
-
-                var bestToken = 0L
-                var bestErrors = 65
-                var secondErrors = 65
-                for ((token, codeword) in encoded) {
-                    val errors = java.lang.Long.bitCount((rotatedWord xor codeword) and rotatedMask)
-                    if (errors < bestErrors) {
-                        secondErrors = bestErrors
-                        bestErrors = errors
-                        bestToken = token
-                    } else if (errors < secondErrors) {
-                        secondErrors = errors
-                    }
-                }
-                val allowedErrors = minOf(6, (available * 0.10).toInt())
-                if (bestErrors <= allowedErrors && secondErrors - bestErrors >= 3) {
-                    return Extraction(bestToken, (available - bestErrors).toDouble() / available, available - bestErrors)
-                }
+        if (available < 40) return null
+        var bestToken = 0L
+        var bestErrors = 65
+        var secondErrors = 65
+        for ((token, codeword) in encoded) {
+            val errors = java.lang.Long.bitCount((observed xor codeword) and validMask)
+            if (errors < bestErrors) {
+                secondErrors = bestErrors
+                bestErrors = errors
+                bestToken = token
+            } else if (errors < secondErrors) {
+                secondErrors = errors
             }
         }
-        return null
+        val allowedErrors = minOf(5, (available * 0.08).toInt())
+        if (bestErrors > allowedErrors || secondErrors - bestErrors < 3) return null
+        return Extraction(bestToken, (available - bestErrors).toDouble() / available, available - bestErrors)
     }
 
     private fun encodeToken(token: Long): Long {
