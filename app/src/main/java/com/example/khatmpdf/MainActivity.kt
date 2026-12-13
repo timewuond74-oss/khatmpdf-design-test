@@ -996,6 +996,7 @@ class MainActivity : Activity() {
                                     knownTokens,
                                     marginPx = 0,
                                     preferredScale = scale.toDouble(),
+                                    centerFirst = false,
                                     onProgress = { percent ->
                                         pageProgress = percent
                                         val overall = ((index * 100) + percent) / pagesTotal
