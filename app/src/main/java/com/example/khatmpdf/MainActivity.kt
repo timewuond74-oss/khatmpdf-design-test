@@ -1061,7 +1061,7 @@ class MainActivity : Activity() {
                         var extraction = ForensicWatermark.extract(
                             bitmap,
                             knownTokens,
-                            marginPx = ForensicWatermarkV3.DEFAULT_IMAGE_MARGIN_PX,
+                            marginPx = 0,
                             preferredScale = 1.0,
                             onProgress = { percent ->
                                 imageProgress = percent
@@ -1078,44 +1078,7 @@ class MainActivity : Activity() {
                             }
                         )
 
-                        // Preserve whether the original-file decoder itself timed out;
-                        // a later completed screenshot fallback must not erase that warning.
-                        val originalPathIncomplete = extraction == null && imageProgress < 100
-
-                        // Unified image scan: preserve the validated original-file V1 path first.
-                        // If it does not match, use the same V1-compatible screenshot engine
-                        // that previously had a separate full-screenshot entry point.
-                        // Skip the auxiliary channel here: it consumed time without helping
-                        // full screenshots in the user's real-device tests.
-                        if (extraction == null) {
-                            runOnUiThread {
-                                progressBar.progress = 0
-                                progressText.text = "لم يظهر تطابق في المسار الأصلي — بدء محرك توافق لقطات الشاشة..."
-                            }
-                            extraction = ScreenshotForensicExtractor.extract(
-                                bitmap = bitmap,
-                                knownTokens = knownTokens,
-                                preferredScale = 1.0,
-                                maxDurationMs = 60_000L,
-                                onProgress = { percent ->
-                                    imageProgress = percent
-                                    runOnUiThread {
-                                        progressBar.progress = percent
-                                        progressText.text = "محرك فحص الملف/لقطة الشاشة: $percent٪"
-                                    }
-                                },
-                                onDiagnostic = { diagnostic ->
-                                    scanDiagnostic = diagnostic
-                                    runOnUiThread { progressText.text = diagnostic }
-                                }
-                            )?.let { screenshotResult ->
-                                ForensicWatermark.Extraction(
-                                    token = screenshotResult.token,
-                                    confidence = screenshotResult.confidence,
-                                    blocksUsed = screenshotResult.blocksUsed
-                                )
-                            }
-                        }
+                        scanIncomplete = extraction == null && imageProgress < 100
                         pagesChecked = 1
                         if (extraction != null) {
                             found = recipientStore.recipientFor(extraction.token)
@@ -1614,7 +1577,7 @@ class MainActivity : Activity() {
                     val bitmapCanvas = Canvas(bitmap)
                     bitmapCanvas.drawColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                    val marginPx = ((3.0 / 2.54) * 72.0 * scale).toInt()
+                    // Engine A covers the full PDF page; Engine B is a separate screenshot carrier.
                     ForensicWatermark.embedPdfPage(bitmap, token)
                     PdfScreenshotCarrierB.embedPdfPage(bitmap, token)
                     val pageInfo = PdfDocument.PageInfo.Builder(
