@@ -46,24 +46,39 @@ internal object ForensicWatermarkV1 {
         return Basis(n, cosine, norm)
     }
 
-    /** Embed the same token in a spatially repeated 8x8 block tile. */
-    fun embed(bitmap: Bitmap, token: Long, maxPixelDelta: Int? = null): Int {
+    /** Embed the same token across the complete supplied raster. */
+    fun embed(bitmap: Bitmap, token: Long, maxPixelDelta: Int? = null): Int =
+        embedRegion(bitmap, token, 0, 0, bitmap.width, bitmap.height, maxPixelDelta)
+
+    /**
+     * Embed repeated 64x64 V1 tiles inside one bounded page region.
+     * Multiple non-overlapping regions may carry the same token independently.
+     */
+    fun embedRegion(
+        bitmap: Bitmap,
+        token: Long,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        maxPixelDelta: Int? = null
+    ): Int {
         require(!bitmap.isRecycled && bitmap.isMutable) { "Bitmap must be mutable and available" }
         require(maxPixelDelta == null || maxPixelDelta > 0) { "Pixel delta limit must be positive" }
-        val width = bitmap.width
-        val height = bitmap.height
+        require(left >= 0 && top >= 0 && right <= bitmap.width && bottom <= bitmap.height &&
+            right > left && bottom > top) { "Invalid V1 embedding region" }
         val tileSize = EMBED_BLOCK * TILE_BLOCKS
-        require(width >= tileSize && height >= tileSize) { "Image is too small for a forensic mark" }
-
+        require(right - left >= tileSize && bottom - top >= tileSize) {
+            "Image region is too small for a forensic mark"
+        }
         val transform = basis(EMBED_BLOCK)
         val encodedToken = encodeToken(token)
-        // Work one 64x64 tile at a time to avoid a second full-page pixel array.
         val tilePixels = IntArray(tileSize * tileSize)
         var embeddedBlocks = 0
-        var tileY = 0
-        while (tileY + tileSize <= height) {
-            var tileX = 0
-            while (tileX + tileSize <= width) {
+        var tileY = top
+        while (tileY + tileSize <= bottom) {
+            var tileX = left
+            while (tileX + tileSize <= right) {
                 bitmap.getPixels(tilePixels, 0, tileSize, tileX, tileY, tileSize, tileSize)
                 for (by in 0 until TILE_BLOCKS) {
                     for (bx in 0 until TILE_BLOCKS) {
@@ -96,7 +111,8 @@ internal object ForensicWatermarkV1 {
         knownTokens: Set<Long>,
         preferredScale: Double = 1.0,
         onProgress: ((Int) -> Unit)? = null,
-        maxDurationMs: Long = 0L
+        maxDurationMs: Long = 0L,
+        centerFirst: Boolean = true
     ): Extraction? {
         if (knownTokens.isEmpty() || bitmap.isRecycled || bitmap.width < 16 || bitmap.height < 16) {
             onProgress?.invoke(100)
@@ -170,20 +186,22 @@ internal object ForensicWatermarkV1 {
 
         // Carrier tiles begin at the raster origin. Test every one-pixel phase
         // because screenshot/crop resampling can shift the recovered grid.
-        for (candidateScale in centerProbeScales) {
-            if (System.nanoTime() >= deadlineNs) break
-            val blockSpan = EMBED_BLOCK * candidateScale
-            val centered = extractAtScale(
-                luminance, width, height, candidateScale, transform, sampledValues, encodedTokens,
-                centerOnly = true,
-                offsetStep = 1.0,
-                maxOffsetX = blockSpan,
-                maxOffsetY = blockSpan,
-                deadlineNs = deadlineNs
-            )
-            if (centered != null) {
-                onProgress?.invoke(100)
-                return centered
+        if (centerFirst) {
+            for (candidateScale in centerProbeScales) {
+                if (System.nanoTime() >= deadlineNs) break
+                val blockSpan = EMBED_BLOCK * candidateScale
+                val centered = extractAtScale(
+                    luminance, width, height, candidateScale, transform, sampledValues, encodedTokens,
+                    centerOnly = true,
+                    offsetStep = 1.0,
+                    maxOffsetX = blockSpan,
+                    maxOffsetY = blockSpan,
+                    deadlineNs = deadlineNs
+                )
+                if (centered != null) {
+                    onProgress?.invoke(100)
+                    return centered
+                }
             }
         }
 
