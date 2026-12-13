@@ -97,7 +97,7 @@ internal object ScreenshotCarrierV3SmallBlock {
             carrier[i] = v
             mean += v
         }
-        mean /= lum.size
+        mean /= carrier.size
         var variance = 0.0
         var current = 0.0
         for (i in carrier.indices) {
@@ -105,7 +105,7 @@ internal object ScreenshotCarrierV3SmallBlock {
             variance += d * d
             current += carrier[i] * basis.difference[i]
         }
-        val contrast = sqrt(variance / lum.size)
+        val contrast = sqrt(variance / carrier.size)
         // Low-texture blocks receive a lower target. This is intentionally
         // conservative: a later crop decoder must prove that the weaker signal
         // remains recoverable before the carrier can be integrated.
