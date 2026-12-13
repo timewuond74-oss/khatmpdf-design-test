@@ -52,21 +52,31 @@ internal object ScreenshotCarrierV3SmallBlock {
      * forced to carry a strong mark; all channel changes are bounded.
      */
     fun embedColumn(bitmap: Bitmap, token: Long, marginPx: Int = 0): Int {
+        val margin = marginPx.coerceAtLeast(0)
+        return embedRegion(bitmap, token, margin, margin, bitmap.width - margin, bitmap.height - margin)
+    }
+
+    /** Embed B only inside the dedicated central zone of a protected PDF page. */
+    fun embedRegion(
+        bitmap: Bitmap,
+        token: Long,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int
+    ): Int {
         require(!bitmap.isRecycled && bitmap.isMutable) { "Bitmap must be mutable and available" }
         require(token in 1L..0x000F_FFFFL) { "Screenshot recipient ID is outside the supported range" }
-        val margin = marginPx.coerceAtLeast(0)
-        val right = bitmap.width - margin
-        val bottom = bitmap.height - margin
-        if (right - margin < TILE || bottom - margin < BLOCK * 4) return 0
-
+        require(left >= 0 && top >= 0 && right <= bitmap.width && bottom <= bitmap.height &&
+            right - left >= TILE && bottom - top >= BLOCK * 4) { "B screenshot region is too small" }
         val basis = basis()
         val code = encodeToken(token)
         val blockPixels = IntArray(BLOCK * BLOCK)
         var planted = 0
-        var y = margin
+        var y = top
         var blockRow = 0
         while (y + BLOCK <= bottom) {
-            var x = margin
+            var x = left
             var blockColumn = 0
             while (x + BLOCK <= right) {
                 bitmap.getPixels(blockPixels, 0, BLOCK, x, y, BLOCK, BLOCK)
