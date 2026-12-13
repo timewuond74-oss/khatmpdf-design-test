@@ -295,7 +295,7 @@ internal object ScreenshotCarrierV3SmallBlock {
                     " كتلة، إزاحة أصل الكتل (" + result.offsetX + ", " +
                     result.offsetY + ") بكسل، ثقة " +
                     "%.3f".format(java.util.Locale.US, result.confidence) +
-                    ". لا يشمل ذلك تغيير الحجم أو ضغط المنصات."
+                    ". يتولى منسق B الخارجي إعادة التحجيم؛ ويظل ضغط المنصات قيد الاختبار العملي."
             )
             return result
         }
@@ -304,7 +304,7 @@ internal object ScreenshotCarrierV3SmallBlock {
         onDiagnostic?.invoke(
             "V3-SB: لم يتم تأكيد معرف مسجل في النوافذ المكانية المختبرة (" +
                 windowsTested + "/" + windows.size + "). الإزاحة تعالج أصل كتل 16×16 فقط؛ " +
-                "لا يوجد دعم مثبت لتغيير الحجم أو JPEG أو تدوير الصورة أو ضغط المنصات."
+                "تتولى طبقة B الخارجية تجارب إعادة التحجيم؛ أما ضغط واتساب وفيسبوك فيحتاج إلى تحقق عملي."
         )
         return null
     }
