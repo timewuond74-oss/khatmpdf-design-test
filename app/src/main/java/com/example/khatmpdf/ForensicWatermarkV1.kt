@@ -139,13 +139,6 @@ internal object ForensicWatermarkV1 {
         // range first; ordering candidates around 1.0 used to spend the
         // deadline on irrelevant scales before reaching screenshot scales.
         val preferred = preferredScale.takeIf { it.isFinite() && it in 0.15..3.0 } ?: 1.0
-        val screenshotScales = ArrayList<Double>()
-        var screenshotScale = 0.20
-        while (screenshotScale <= 0.800001) {
-            screenshotScales.add(screenshotScale)
-            screenshotScale += 0.025
-        }
-
         val candidates = ArrayList<Double>()
         var scale = 0.35
         while (scale <= 2.500001) {
@@ -153,15 +146,9 @@ internal object ForensicWatermarkV1 {
             scale += 0.05
         }
         val scales = ArrayList<Double>()
-        // Original-resolution images must be checked before expensive
-        // screenshot-scale sweeps. For PDF pages preferredScale may describe
-        // the page render scale rather than the carrier's effective scale, so
-        // probe the common downsample range first in that case.
-        if (preferred <= 1.05) scales.add(preferred)
-        screenshotScales.asReversed().forEach { candidate ->
-            if (scales.none { abs(it - candidate) < 0.001 }) scales.add(candidate)
-        }
-        if (scales.none { abs(it - preferred) < 0.001 }) scales.add(preferred)
+        // Engine A is for original images and original PDF pages, not screenshots.
+        // Always inspect the caller's actual raster scale first.
+        scales.add(preferred)
         candidates
             .filter { candidate -> scales.none { abs(it - candidate) < 0.001 } }
             .sortedBy { abs(it - preferred) }
@@ -172,17 +159,7 @@ internal object ForensicWatermarkV1 {
         // Probe the caller's expected scale first when it is close to native
         // resolution. This prevents screenshot-scale work from consuming the
         // deadline before an original protected image is tested.
-        val centerProbeScales = ArrayList<Double>()
-        if (preferred in 0.80..1.05) centerProbeScales.add(preferred)
-        screenshotScales.asReversed().forEach { candidate ->
-            if (centerProbeScales.none { abs(it - candidate) < 0.001 }) {
-                centerProbeScales.add(candidate)
-            }
-        }
-        if (preferred !in 0.80..1.05 &&
-            centerProbeScales.none { abs(it - preferred) < 0.001 }) {
-            centerProbeScales.add(preferred)
-        }
+        val centerProbeScales = if (preferred in 0.80..1.05) listOf(preferred) else emptyList()
 
         // Carrier tiles begin at the raster origin. Test every one-pixel phase
         // because screenshot/crop resampling can shift the recovered grid.
