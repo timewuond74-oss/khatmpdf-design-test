@@ -19,7 +19,7 @@ internal object ScreenshotCarrierV3SmallBlock {
     private const val GRID = 8
     private const val TILE = BLOCK * GRID
     private const val MAX_PIXEL_SHIFT = 0.50
-    private const val MAX_COEFFICIENT_ADJUSTMENT = 8.0
+    private const val MAX_COEFFICIENT_ADJUSTMENT = 4.0
     private const val FLAT_TARGET = 24.0
     private const val TEXTURED_TARGET = 52.0
 
