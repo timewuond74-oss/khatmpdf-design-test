@@ -47,8 +47,9 @@ internal object ForensicWatermarkV1 {
     }
 
     /** Embed the same token in a spatially repeated 8x8 block tile. */
-    fun embed(bitmap: Bitmap, token: Long): Int {
+    fun embed(bitmap: Bitmap, token: Long, maxPixelDelta: Int? = null): Int {
         require(!bitmap.isRecycled && bitmap.isMutable) { "Bitmap must be mutable and available" }
+        require(maxPixelDelta == null || maxPixelDelta > 0) { "Pixel delta limit must be positive" }
         val width = bitmap.width
         val height = bitmap.height
         val tileSize = EMBED_BLOCK * TILE_BLOCKS
@@ -71,7 +72,7 @@ internal object ForensicWatermarkV1 {
                         if (embedBlock(
                                 tilePixels, tileSize,
                                 bx * EMBED_BLOCK, by * EMBED_BLOCK,
-                                transform, bit
+                                transform, bit, maxPixelDelta
                             )) embeddedBlocks++
                     }
                 }
@@ -479,7 +480,8 @@ internal object ForensicWatermarkV1 {
         left: Int,
         top: Int,
         b: Basis,
-        bit: Boolean
+        bit: Boolean,
+        maxPixelDelta: Int?
     ): Boolean {
         val n = b.n
         val values = DoubleArray(n * n)
@@ -503,11 +505,21 @@ internal object ForensicWatermarkV1 {
                     b.cosine[x][COEFF_B_U] * b.cosine[y][COEFF_B_V]
                 val index = (top + y) * stride + left + x
                 val old = pixels[index]
+                val pixelDelta = if (maxPixelDelta == null) {
+                    delta.toInt()
+                } else {
+                    val rounded = if (delta >= 0.0) {
+                        kotlin.math.floor(delta + 0.5).toInt()
+                    } else {
+                        kotlin.math.ceil(delta - 0.5).toInt()
+                    }
+                    rounded.coerceIn(-maxPixelDelta, maxPixelDelta)
+                }
                 pixels[index] = Color.argb(
                     Color.alpha(old),
-                    (Color.red(old) + delta).toInt().coerceIn(0, 255),
-                    (Color.green(old) + delta).toInt().coerceIn(0, 255),
-                    (Color.blue(old) + delta).toInt().coerceIn(0, 255)
+                    (Color.red(old) + pixelDelta).coerceIn(0, 255),
+                    (Color.green(old) + pixelDelta).coerceIn(0, 255),
+                    (Color.blue(old) + pixelDelta).coerceIn(0, 255)
                 )
             }
         }

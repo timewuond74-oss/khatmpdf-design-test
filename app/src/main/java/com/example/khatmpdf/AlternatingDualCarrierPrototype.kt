@@ -67,7 +67,11 @@ internal object AlternatingDualCarrierPrototype {
                 try {
                     when (column.carrier) {
                         AlternatingCarrierLayout.Carrier.A_PRIMARY -> {
-                            aBlocks += ForensicWatermarkV1.embed(writable, token)
+                            // Keep this experimental A channel inside the same
+                            // per-channel visual bound measured by its regression.
+                            aBlocks += ForensicWatermarkV1.embed(
+                                writable, token, maxPixelDelta = 2
+                            )
                             aColumns++
                         }
                         AlternatingCarrierLayout.Carrier.B_SCREENSHOT -> {
