@@ -48,7 +48,7 @@ internal object ScreenshotCarrierV3SmallBlock {
     }
 
     /**
-     * Plants only inside the supplied B-column bitmap. Flat blocks are not
+     * Plants only inside the supplied B screenshot region. Flat blocks are not
      * forced to carry a strong mark; all channel changes are bounded.
      */
     fun embedColumn(bitmap: Bitmap, token: Long, marginPx: Int = 0): Int {
