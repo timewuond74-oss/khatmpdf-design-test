@@ -46,13 +46,10 @@ internal object ForensicWatermarkV1 {
         return Basis(n, cosine, norm)
     }
 
-    private fun tileSizeForValidation(): Int = EMBED_BLOCK * TILE_BLOCKS
-
     /** Embed the same token in a spatially repeated 8x8 block tile. */
-    fun embed(bitmap: Bitmap, token: Long, maxPixelDelta: Int? = null, tileStride: Int = 64): Int {
+    fun embed(bitmap: Bitmap, token: Long, maxPixelDelta: Int? = null): Int {
         require(!bitmap.isRecycled && bitmap.isMutable) { "Bitmap must be mutable and available" }
         require(maxPixelDelta == null || maxPixelDelta > 0) { "Pixel delta limit must be positive" }
-        require(tileStride >= tileSizeForValidation()) { "Tile stride must not be smaller than the carrier tile" }
         val width = bitmap.width
         val height = bitmap.height
         val tileSize = EMBED_BLOCK * TILE_BLOCKS
@@ -80,9 +77,9 @@ internal object ForensicWatermarkV1 {
                     }
                 }
                 bitmap.setPixels(tilePixels, 0, tileSize, tileX, tileY, tileSize, tileSize)
-                tileX += tileStride
+                tileX += tileSize
             }
-            tileY += tileStride
+            tileY += tileSize
         }
         if (embeddedBlocks < 64) {
             throw IllegalArgumentException("Not enough image detail to carry the forensic mark")
