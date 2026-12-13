@@ -93,7 +93,7 @@ internal object ScreenshotCarrierV3SmallBlock {
         val carrier = DoubleArray(BLOCK * BLOCK)
         for (i in pixels.indices) {
             val c = pixels[i]
-            val v = carrierSignal(c)
+            val v = luma(c)
             carrier[i] = v
             mean += v
         }
@@ -132,12 +132,12 @@ internal object ScreenshotCarrierV3SmallBlock {
                 kotlin.math.ceil(shift - 0.5).toInt()
             }
             val r = (Color.red(old) + quantizedShift).coerceIn(0, 255)
-            val g = Color.green(old)
-            val b = (Color.blue(old) - quantizedShift).coerceIn(0, 255)
+            val g = (Color.green(old) + quantizedShift).coerceIn(0, 255)
+            val b = (Color.blue(old) + quantizedShift).coerceIn(0, 255)
             val updated = Color.argb(Color.alpha(old), r, g, b)
             if (updated != old) changedPixels++
             pixels[i] = updated
-            achievedCorrelation += carrierSignal(updated) * basis.difference[i]
+            achievedCorrelation += luma(updated) * basis.difference[i]
         }
         // Do not count a block merely because an embedding attempt was made.
         // It must contain a real pixel change and move the coefficient toward
@@ -213,7 +213,7 @@ internal object ScreenshotCarrierV3SmallBlock {
             val baseY = base[1]
             val samplePixels = IntArray(minimumDimension * minimumDimension)
             bitmap.getPixels(samplePixels, 0, minimumDimension, baseX, baseY, minimumDimension, minimumDimension)
-            val sampleLuma = DoubleArray(samplePixels.size) { carrierSignal(samplePixels[it]) }
+            val sampleLuma = DoubleArray(samplePixels.size) { luma(samplePixels[it]) }
             val basis = basis()
             // The 16x16 carrier basis is rank two (a separable DCT-pair
             // difference). Precompute every sliding block correlation once,
@@ -271,7 +271,7 @@ internal object ScreenshotCarrierV3SmallBlock {
             val verifyBaseY = (coarse.baseY - expandY).coerceIn(0, maxVerifyBaseY)
             val verifyPixels = IntArray(verifyWidth * verifyHeight)
             bitmap.getPixels(verifyPixels, 0, verifyWidth, verifyBaseX, verifyBaseY, verifyWidth, verifyHeight)
-            val verifyLuma = DoubleArray(verifyPixels.size) { carrierSignal(verifyPixels[it]) }
+            val verifyLuma = DoubleArray(verifyPixels.size) { luma(verifyPixels[it]) }
             val verifiedCorrelations = computeGridCorrelations(
                 verifyLuma, verifyWidth, verifyRows, verifyCols,
                 coarse.offsetX, coarse.offsetY, basis
@@ -570,6 +570,6 @@ internal object ScreenshotCarrierV3SmallBlock {
         return crc
     }
 
-    // Chroma-difference carrier is orthogonal to Engine A's equal-channel luminance edits.
-    private fun carrierSignal(color: Int): Double = Color.red(color).toDouble() - Color.blue(color).toDouble()
+    private fun luma(color: Int): Double =
+        0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)
 }
