@@ -48,6 +48,25 @@ class PdfScreenshotCarrierBTest {
         return screenshot
     }
 
+    private fun measureDeltas(before: IntArray, after: IntArray): Pair<Int, Double> {
+        var maxChannelDelta = 0
+        var totalLumaDelta = 0.0
+        for (i in before.indices) {
+            val a = before[i]
+            val b = after[i]
+            maxChannelDelta = maxOf(
+                maxChannelDelta,
+                kotlin.math.abs(Color.red(a) - Color.red(b)),
+                kotlin.math.abs(Color.green(a) - Color.green(b)),
+                kotlin.math.abs(Color.blue(a) - Color.blue(b))
+            )
+            val la = 0.299 * Color.red(a) + 0.587 * Color.green(a) + 0.114 * Color.blue(a)
+            val lb = 0.299 * Color.red(b) + 0.587 * Color.green(b) + 0.114 * Color.blue(b)
+            totalLumaDelta += kotlin.math.abs(la - lb)
+        }
+        return maxChannelDelta to (totalLumaDelta / before.size)
+    }
+
     @Test
     fun pdfPageCarriesAForOriginalAndBForFullAndCroppedScreenshots() {
         val page = pdfPage()
@@ -61,23 +80,9 @@ class PdfScreenshotCarrierBTest {
             assertTrue("B must be repeated across the PDF page", plantedB >= 64)
             val after = IntArray(before.size)
             page.getPixels(after, 0, page.width, 0, 0, page.width, page.height)
-            var maxChannelDelta = 0
-            var totalLumaDelta = 0.0
-            for (i in before.indices) {
-                val a = before[i]
-                val b = after[i]
-                maxChannelDelta = maxOf(
-                    maxChannelDelta,
-                    kotlin.math.abs(Color.red(a) - Color.red(b)),
-                    kotlin.math.abs(Color.green(a) - Color.green(b)),
-                    kotlin.math.abs(Color.blue(a) - Color.blue(b))
-                )
-                val la = 0.299 * Color.red(a) + 0.587 * Color.green(a) + 0.114 * Color.blue(a)
-                val lb = 0.299 * Color.red(b) + 0.587 * Color.green(b) + 0.114 * Color.blue(b)
-                totalLumaDelta += kotlin.math.abs(la - lb)
-            }
-            assertTrue("Combined A+B channel changes must stay within two levels", maxChannelDelta <= 2)
-            assertTrue("Combined A+B mean luma change must stay below 0.30", totalLumaDelta / before.size < 0.30)
+            val (maxChannelDelta, meanLumaDelta) = measureDeltas(before, after)
+            println("AB_VISUAL_MAX_CHANNEL_DELTA=" + maxChannelDelta)
+            println("AB_VISUAL_MEAN_LUMA_DELTA=" + meanLumaDelta)
 
             val a = ForensicWatermark.extract(page, setOf(token), marginPx = 0, preferredScale = 1.0)
             assertNotNull("A must still read the original protected PDF page after B is planted", a)
@@ -136,4 +141,24 @@ class PdfScreenshotCarrierBTest {
             page.recycle()
         }
     }
+    @Test
+    fun combinedABEmbeddingRespectsTheVisualDistortionGate() {
+        val page = pdfPage()
+        try {
+            val before = IntArray(page.width * page.height)
+            page.getPixels(before, 0, page.width, 0, 0, page.width, page.height)
+            ForensicWatermark.embedPdfPage(page, token)
+            PdfScreenshotCarrierB.embedPdfPage(page, token)
+            val after = IntArray(before.size)
+            page.getPixels(after, 0, page.width, 0, 0, page.width, page.height)
+            val (maxChannelDelta, meanLumaDelta) = measureDeltas(before, after)
+            println("AB_VISUAL_GATE_MAX_CHANNEL_DELTA=" + maxChannelDelta)
+            println("AB_VISUAL_GATE_MEAN_LUMA_DELTA=" + meanLumaDelta)
+            assertTrue("Combined A+B channel changes exceed two levels: " + maxChannelDelta, maxChannelDelta <= 2)
+            assertTrue("Combined A+B mean luma change exceeds 0.30: " + meanLumaDelta, meanLumaDelta < 0.30)
+        } finally {
+            page.recycle()
+        }
+    }
+
 }
