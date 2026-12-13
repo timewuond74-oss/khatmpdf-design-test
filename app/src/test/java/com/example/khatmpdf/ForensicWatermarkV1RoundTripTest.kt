@@ -70,7 +70,8 @@ class ForensicWatermarkV1RoundTripTest {
                 bitmap = bitmap,
                 knownTokens = setOf(token.toLong()),
                 marginPx = 0,
-                preferredScale = 1.0
+                preferredScale = 1.0,
+                centerFirst = false
             )
             assertNotNull("Engine A must recover the protected original PDF page", result)
             assertEquals(token.toLong(), result!!.token)
