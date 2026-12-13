@@ -117,9 +117,16 @@ internal object ScreenshotCarrierV2 {
         for (i in pixels.indices) {
             val old = pixels[i]
             val shift = (delta * basis.difference[i]).coerceIn(-MAX_PIXEL_SHIFT, MAX_PIXEL_SHIFT)
-            val r = (Color.red(old) + shift).toInt().coerceIn(0, 255)
-            val g = (Color.green(old) + shift).toInt().coerceIn(0, 255)
-            val b = (Color.blue(old) + shift).toInt().coerceIn(0, 255)
+            // Symmetric nearest-integer quantization avoids the negative bias
+            // caused by Double.toInt() truncating toward zero.
+            val quantizedShift = if (shift >= 0.0) {
+                kotlin.math.floor(shift + 0.5).toInt()
+            } else {
+                kotlin.math.ceil(shift - 0.5).toInt()
+            }
+            val r = (Color.red(old) + quantizedShift).coerceIn(0, 255)
+            val g = (Color.green(old) + quantizedShift).coerceIn(0, 255)
+            val b = (Color.blue(old) + quantizedShift).coerceIn(0, 255)
             val updated = Color.argb(Color.alpha(old), r, g, b)
             if (updated != old) changedPixels++
             pixels[i] = updated

@@ -145,12 +145,24 @@ internal object ForensicWatermarkAuxiliary {
             priorityScales.add(s)
             s += 0.015
         }
-        val sortedScales = priorityScales.sortedBy {
-            when {
-                it in 0.30..0.65 -> abs(it - 0.45)
-                else -> abs(it - 0.45) + 1.0
+        // Native-resolution originals and the common PDF-to-phone scale are
+        // tested first. The previous ordering spent most of the time budget
+        // exploring unrelated scales before reaching either exact test geometry.
+        val sortedScales = priorityScales.sortedWith(
+            compareBy<Double> {
+                when {
+                    abs(it - 1.0) <= 0.008 -> 0
+                    abs(it - 0.37) <= 0.008 -> 1
+                    else -> 2
+                }
+            }.thenBy {
+                when {
+                    abs(it - 1.0) <= 0.008 -> abs(it - 1.0)
+                    abs(it - 0.37) <= 0.008 -> abs(it - 0.37)
+                    else -> abs(it - 0.37) + 1.0
+                }
             }
-        }
+        )
 
         var probes = 0
 
@@ -160,7 +172,9 @@ internal object ForensicWatermarkAuxiliary {
             val blockSpan = BLOCK * scale
             if (page.width() < tileSpan * 0.75 || page.height() < tileSpan * 0.75) continue
 
-            val step = maxOf(2.0, blockSpan * 0.5)
+            // Quarter-block phase steps include the 24px planting margin at
+            // native scale and its scaled counterpart (~9px) in phone captures.
+            val step = maxOf(1.0, blockSpan * 0.25)
             var phaseY = 0.0
             while (phaseY < tileSpan && System.nanoTime() < deadline) {
                 var phaseX = 0.0
