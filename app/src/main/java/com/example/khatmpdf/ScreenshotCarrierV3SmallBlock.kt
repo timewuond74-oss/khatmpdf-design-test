@@ -7,12 +7,12 @@ import kotlin.math.cos
 import kotlin.math.sqrt
 
 /**
- * Isolated 16px-block screenshot-carrier experiment. Not wired into production.
+ * Engine B's independent 16px screenshot carrier for protected PDF pages.
  *
- * This codec has its own block geometry, synchronization search, Hamming/CRC
- * decoding and registry check. It is intentionally a separate format from V2.
- * The smaller footprint is a feasibility experiment, not proof of resize,
- * JPEG, screenshot or social-platform robustness.
+ * It has its own block geometry, synchronization search, Hamming/CRC decoding
+ * and recipient-registry check. It is not used for ordinary image files or
+ * original-PDF extraction. Resize/JPEG/social-platform resilience must be
+ * established by the integration tests; it is not inferred from native tests.
  */
 internal object ScreenshotCarrierV3SmallBlock {
     private const val BLOCK = 16
