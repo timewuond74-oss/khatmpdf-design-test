@@ -16,7 +16,27 @@ internal object ForensicWatermark {
         return ForensicWatermarkV1.embed(bitmap, token)
     }
 
-    fun embedPdfPage(bitmap: Bitmap, token: Long): Int = embed(bitmap, token, 0)
+    fun embedPdfPage(bitmap: Bitmap, token: Long): Int {
+        val centerLeft = bitmap.width / 4
+        val centerRight = bitmap.width * 3 / 4
+        val centerTop = bitmap.height / 4
+        val centerBottom = bitmap.height * 3 / 4
+        var planted = 0
+        fun plant(left: Int, top: Int, right: Int, bottom: Int) {
+            if (right - left >= 64 && bottom - top >= 64) {
+                planted += ForensicWatermarkV1.embedRegion(
+                    bitmap, token, left, top, right, bottom
+                )
+            }
+        }
+        // A owns the outer page frame; B owns the central screenshot-stable zone.
+        plant(0, 0, bitmap.width, centerTop)
+        plant(0, centerBottom, bitmap.width, bitmap.height)
+        plant(0, centerTop, centerLeft, centerBottom)
+        plant(centerRight, centerTop, bitmap.width, centerBottom)
+        require(planted >= 64) { "PDF page is too small for Engine A's outer-frame carrier" }
+        return planted
+    }
 
     fun extract(
         bitmap: Bitmap,
@@ -24,7 +44,8 @@ internal object ForensicWatermark {
         marginPx: Int = 0,
         preferredScale: Double = 1.0,
         onProgress: ((Int) -> Unit)? = null,
-        onDiagnostic: ((String) -> Unit)? = null
+        onDiagnostic: ((String) -> Unit)? = null,
+        centerFirst: Boolean = true
     ): Extraction? {
         @Suppress("UNUSED_VARIABLE")
         val retiredMargin = marginPx
@@ -43,7 +64,8 @@ internal object ForensicWatermark {
                 lastProgress = next
                 onProgress?.invoke(next)
             },
-            maxDurationMs = 30_000L
+            maxDurationMs = 30_000L,
+            centerFirst = centerFirst
         )
         if (result != null) {
             onProgress?.invoke(100)
