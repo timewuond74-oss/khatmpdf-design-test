@@ -171,8 +171,8 @@ internal object ForensicWatermarkV1 {
             centerProbeScales.add(preferred)
         }
 
-        // The planting margin (113 px for images, physical 3 cm for PDF)
-        // is not aligned to the 8-pixel DCT grid. Test every one-pixel phase.
+        // Carrier tiles begin at the raster origin. Test every one-pixel phase
+        // because screenshot/crop resampling can shift the recovered grid.
         for (candidateScale in centerProbeScales) {
             if (System.nanoTime() >= deadlineNs) break
             val blockSpan = EMBED_BLOCK * candidateScale
@@ -197,9 +197,9 @@ internal object ForensicWatermarkV1 {
             }
             val found = extractAtScale(
                 luminance, width, height, candidateScale, transform, sampledValues, encodedTokens,
-                // The embedder starts at the 3 cm margin (113 px for images),
-                // which can have any residue modulo the 8-pixel DCT block.
-                // Two-pixel stepping misses half of those valid alignments.
+                // The embedded 8-pixel DCT grid can have any residue after
+                // scaling or cropping. Two-pixel stepping misses half of the
+                // valid alignments.
                 offsetStep = 1.0,
                 deadlineNs = deadlineNs
             )
