@@ -21,7 +21,11 @@ internal object PdfScreenshotCarrierB {
 
     fun embedPdfPage(bitmap: Bitmap, token: Long): Int {
         require(!bitmap.isRecycled && bitmap.isMutable) { "PDF page bitmap must be mutable and available" }
-        return ScreenshotCarrierV3SmallBlock.embedColumn(bitmap, token, 0)
+        val left = bitmap.width / 4
+        val top = bitmap.height / 4
+        val right = bitmap.width * 3 / 4
+        val bottom = bitmap.height * 3 / 4
+        return ScreenshotCarrierV3SmallBlock.embedRegion(bitmap, token, left, top, right, bottom)
     }
 
     fun extractFromScreenshot(
