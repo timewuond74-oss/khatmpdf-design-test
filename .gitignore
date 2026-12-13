@@ -1,0 +1,25 @@
+# Gradle / Android
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+
+# Signing material and private license administration
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+owner_ed25519_key.enc
+*license*backup*
+
+# Recipient registry exports and local records
+recipient_registry*.json
+recipient_registry*.txt
+KhatmPDF_recipient_registry.txt
+
+# Build outputs and archives
+*.apk
+*.aab
+*.zip
