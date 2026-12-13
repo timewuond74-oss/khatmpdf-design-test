@@ -367,7 +367,7 @@ class MainActivity : Activity() {
             }
             startActivityForResult(intent, PICK_FORENSIC_FILE)
         }
-        val croppedScreenshotExtract = secondaryButton("استخراج العلامة من لقطة شاشة مقصوصة")
+        val croppedScreenshotExtract = secondaryButton("استخراج العلامة من لقطة شاشة PDF كاملة أو مقصوصة")
         root.addView(croppedScreenshotExtract, matchWrap())
         croppedScreenshotExtract.setOnClickListener {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -1188,13 +1188,13 @@ class MainActivity : Activity() {
      */
     private fun extractCroppedScreenshotForensicMark(uri: Uri) {
         val progressText = TextView(this).apply {
-            text = "جارٍ تجهيز لقطة الشاشة المقصوصة..."
+            text = "جارٍ تجهيز لقطة شاشة PDF..."
             textSize = 15f
             setTextColor(Color.rgb(45, 58, 78))
             gravity = Gravity.CENTER
             minLines = 2
-            maxLines = 2
-            minHeight = dp(58)
+            maxLines = 3
+            minHeight = dp(64)
             setPadding(dp(8), dp(8), dp(8), dp(12))
         }
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -1208,7 +1208,7 @@ class MainActivity : Activity() {
             addView(progressBar, LinearLayout.LayoutParams(-1, dp(8)))
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("محرك استخراج اللقطات المقصوصة")
+            .setTitle("محرك B — لقطات شاشة PDF")
             .setView(layout)
             .setCancelable(false)
             .create()
@@ -1221,35 +1221,33 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     dialog.dismiss()
                     AlertDialog.Builder(this)
-                        .setTitle("لا توجد معرّفات علامات مسجلة")
-                        .setMessage("يجب زرع علامة لمستلم مسجل أولاً.")
+                        .setTitle("لا توجد معرّفات مستلمين")
+                        .setMessage("يجب حماية ملف PDF لمستلم مسجل أولاً.")
                         .setPositiveButton("حسناً", null).show()
                 }
                 return@execute
             }
             var percent = 0
-            var diagnostic = "لم يبدأ محرك القص"
+            var diagnostic = "لم يبدأ محرك B"
             try {
-                runOnUiThread { progressText.text = "قراءة الصورة وتجهيز محرك V3 المستقل للقص..." }
-                val bitmap = decodeImageBitmap(uri, 2400)
-                    ?: throw IllegalStateException("تعذر قراءة صورة اللقطة المقصوصة")
+                val bitmap = decodeImageBitmap(uri, 3000)
+                    ?: throw IllegalStateException("تعذر قراءة لقطة الشاشة")
                 val result = try {
                     runOnUiThread {
                         progressBar.isIndeterminate = false
                         progressBar.progress = 0
-                        progressText.text = "محرك القص المتوافق مع V1: 0٪"
+                        progressText.text = "محرك B: تحديد حدود صفحة PDF داخل اللقطة..."
                     }
-                    CroppedScreenshotForensicExtractorV3.extract(
-                        bitmap = bitmap,
+                    PdfScreenshotCarrierB.extractFromScreenshot(
+                        screenshot = bitmap,
                         knownTokens = tokens,
-                        preferredScale = 0.5,
-                        maxDurationMs = 90_000L,
+                        maxDurationMs = 60_000L,
                         onProgress = { value ->
                             percent = value
                             runOnUiThread {
                                 if (!isFinishing && dialog.isShowing) {
                                     progressBar.progress = value
-                                    progressText.text = "محرك القص الذكي V3: $value٪"
+                                    progressText.text = "محرك B — تحليل لقطة PDF: " + value + "٪"
                                 }
                             }
                         },
@@ -1263,42 +1261,27 @@ class MainActivity : Activity() {
                 } finally {
                     bitmap.recycle()
                 }
-                // Final fail-closed gate: do not display any recipient unless
-                // the extractor output still satisfies all acceptance rules.
-                val acceptedResult = result?.takeIf {
-                    tokens.contains(it.token) &&
-                        it.confidence >= 0.25 &&
-                        it.margin >= 0.035 &&
-                        it.supportedCells >= 48 &&
-                        it.spatialGroups >= 4 &&
-                        it.blocksUsed >= 96
-                }
-                if (result != null && acceptedResult == null) {
-                    diagnostic += "\nتم رفض نتيجة غير موثوقة: لم تجتز شروط التحقق النهائية."
-                }
-                val recipient = acceptedResult?.let { store.recipientFor(it.token) }
+                val recipient = result?.takeIf { tokens.contains(it.token) }?.let { store.recipientFor(it.token) }
                 runOnUiThread {
                     dialog.dismiss()
                     val title: String
                     val message: String
                     when {
-                        recipient != null && acceptedResult != null -> {
-                            title = "تم استخراج علامة اللقطة المقصوصة"
-                            message = "المستلم المرتبط بالعلامة: $recipient\n" +
-                                "المعرّف المستخرج: 0x${java.lang.Long.toUnsignedString(acceptedResult.token, 16).uppercase()}\n" +
-                                "ثبات القراءة: ${(acceptedResult.confidence * 100).toInt()}٪\n" +
-                                "العناصر المدعومة: ${acceptedResult.supportedCells} من 64\n" +
-                                "مجموعات المكان: ${acceptedResult.spatialGroups}\n" +
-                                "هامش التمييز: ${"%.3f".format(java.util.Locale.US, acceptedResult.margin)}\n" +
-                                "العينات: ${acceptedResult.blocksUsed}\n$diagnostic"
+                        recipient != null && result != null -> {
+                            title = "تم استخراج علامة لقطة PDF"
+                            message = "المستلم: " + recipient + "\n" +
+                                "المعرّف: 0x" + java.lang.Long.toUnsignedString(result.token, 16).uppercase() + "\n" +
+                                "ثبات القراءة: " + (result.confidence * 100).toInt() + "٪\n" +
+                                "وحدات القراءة: " + result.blocksUsed + "\n" +
+                                "مقياس الاستعادة: " + result.scale + "×\n" + diagnostic
                         }
                         percent < 100 -> {
-                            title = "لم يكتمل فحص اللقطة المقصوصة"
-                            message = "انتهى وقت البحث قبل اكتمال جميع المراحل؛ لا يمكن اعتبار ذلك دليلاً على خلو الصورة من العلامة.\n$diagnostic"
+                            title = "لم يكتمل فحص لقطة PDF"
+                            message = "انتهت مهلة البحث قبل اكتمال جميع المراحل؛ لا تعتبر النتيجة دليلاً على خلو اللقطة من العلامة.\n" + diagnostic
                         }
                         else -> {
                             title = "لم يتم العثور على تطابق"
-                            message = "اكتمل محرك القص دون العثور على معرّف مسجل.\n$diagnostic"
+                            message = "اكتمل محرك B دون العثور على معرف مسجل.\n" + diagnostic
                         }
                     }
                     AlertDialog.Builder(this).setTitle(title).setMessage(message)
@@ -1307,7 +1290,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 runOnUiThread {
                     dialog.dismiss()
-                    AlertDialog.Builder(this).setTitle("تعذر فحص اللقطة المقصوصة")
+                    AlertDialog.Builder(this).setTitle("تعذر فحص لقطة PDF")
                         .setMessage(e.localizedMessage ?: "حدث خطأ أثناء قراءة الصورة")
                         .setPositiveButton("حسناً", null).show()
                 }
@@ -1533,7 +1516,7 @@ class MainActivity : Activity() {
         val result = decodeImageBitmap(source, imageProcessingMaxDimension())
             ?: throw IllegalStateException("تعذر فك ترميز الصورة أو أن الصيغة غير مدعومة")
         try {
-            ForensicWatermark.embed(result, token, ForensicWatermarkV3.DEFAULT_IMAGE_MARGIN_PX)
+            ForensicWatermark.embed(result, token, 0)
             FileOutputStream(target).use {
                 if (!result.compress(Bitmap.CompressFormat.JPEG, 100, it)) {
                     throw IllegalStateException("تعذر حفظ الصورة المحمية")
@@ -1632,7 +1615,8 @@ class MainActivity : Activity() {
                     bitmapCanvas.drawColor(Color.WHITE)
                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                     val marginPx = ((3.0 / 2.54) * 72.0 * scale).toInt()
-                    ForensicWatermarkV3.embedPdf(bitmap, token, marginPx)
+                    ForensicWatermark.embedPdfPage(bitmap, token)
+                    PdfScreenshotCarrierB.embedPdfPage(bitmap, token)
                     val pageInfo = PdfDocument.PageInfo.Builder(
                         max(1, (width / scale).toInt()),
                         max(1, (height / scale).toInt()),
