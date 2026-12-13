@@ -994,7 +994,7 @@ class MainActivity : Activity() {
                                 val extraction = ForensicWatermark.extract(
                                     bitmap,
                                     knownTokens,
-                                    marginPx = ((3.0 / 2.54) * 72.0 * scale).toInt(),
+                                    marginPx = 0,
                                     preferredScale = scale.toDouble(),
                                     onProgress = { percent ->
                                         pageProgress = percent
