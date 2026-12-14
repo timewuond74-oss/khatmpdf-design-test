@@ -89,12 +89,14 @@ class PdfScreenshotCarrierBTest {
             assertEquals(token, a!!.token)
 
             screenshot = fullScreenshot(page)
+            var fullDiagnostic = "no diagnostic"
             val full = PdfScreenshotCarrierB.extractFromScreenshot(
                 screenshot = screenshot!!,
                 knownTokens = setOf(token),
-                maxDurationMs = 45_000L
+                maxDurationMs = 45_000L,
+                onDiagnostic = { fullDiagnostic = it }
             )
-            assertNotNull("B must read the full PDF screenshot after ignoring its black surround", full)
+            assertNotNull("B must read the full PDF screenshot after ignoring its black surround: " + fullDiagnostic, full)
             assertEquals(token, full!!.token)
 
             crop = Bitmap.createBitmap(screenshot!!, 50, 80, page.width, page.height)
@@ -127,12 +129,14 @@ class PdfScreenshotCarrierBTest {
             val jpeg = bytes.toByteArray()
             decoded = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
             assertNotNull("The transformed screenshot must decode from JPEG", decoded)
+            var jpegDiagnostic = "no diagnostic"
             val result = PdfScreenshotCarrierB.extractFromScreenshot(
                 screenshot = decoded!!,
                 knownTokens = setOf(token),
-                maxDurationMs = 60_000L
+                maxDurationMs = 60_000L,
+                onDiagnostic = { jpegDiagnostic = it }
             )
-            assertNotNull("B must recover the ID after screenshot resize and JPEG re-encoding", result)
+            assertNotNull("B must recover the ID after screenshot resize and JPEG re-encoding: " + jpegDiagnostic, result)
             assertEquals(token, result!!.token)
         } finally {
             decoded?.recycle()
