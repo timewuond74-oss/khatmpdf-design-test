@@ -17,10 +17,10 @@ internal object ForensicWatermark {
     }
 
     fun embedPdfPage(bitmap: Bitmap, token: Long): Int {
-        val centerLeft = bitmap.width / 8
-        val centerRight = bitmap.width * 7 / 8
-        val centerTop = bitmap.height / 8
-        val centerBottom = bitmap.height * 7 / 8
+        val centerLeft = bitmap.width / 4
+        val centerRight = bitmap.width * 3 / 4
+        val centerTop = bitmap.height / 4
+        val centerBottom = bitmap.height * 3 / 4
         var planted = 0
         fun plant(left: Int, top: Int, right: Int, bottom: Int) {
             if (right - left >= 64 && bottom - top >= 64) {
