@@ -13,19 +13,19 @@ internal object ForensicWatermark {
         require(!bitmap.isRecycled && bitmap.isMutable) { "Bitmap must be mutable and available" }
         @Suppress("UNUSED_VARIABLE")
         val retiredMargin = marginPx
-        return ForensicWatermarkV1.embed(bitmap, token, maxPixelDelta = 2)
+        return ForensicWatermarkV1.embed(bitmap, token)
     }
 
     fun embedPdfPage(bitmap: Bitmap, token: Long): Int {
-        val centerLeft = bitmap.width / 4
-        val centerRight = bitmap.width * 3 / 4
-        val centerTop = bitmap.height / 4
-        val centerBottom = bitmap.height * 3 / 4
+        val centerLeft = (bitmap.width / 4 / 64) * 64
+        val centerRight = (bitmap.width * 3 / 4 / 64) * 64
+        val centerTop = (bitmap.height / 4 / 64) * 64
+        val centerBottom = (bitmap.height * 3 / 4 / 64) * 64
         var planted = 0
         fun plant(left: Int, top: Int, right: Int, bottom: Int) {
             if (right - left >= 64 && bottom - top >= 64) {
                 planted += ForensicWatermarkV1.embedRegion(
-                    bitmap, token, left, top, right, bottom, maxPixelDelta = 2
+                    bitmap, token, left, top, right, bottom
                 )
             }
         }
