@@ -854,7 +854,7 @@ class MainActivity : Activity() {
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, outputName)
                         put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, "أرشيف نظام الحماية/" + if (mimeType == "application/pdf") "المستندات" else "الصور")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "أرشيف نظام الحماية/" + if (mimeType == "application/pdf") "المستندات/" else "الصور/")
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
                     }
                     destination = contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
