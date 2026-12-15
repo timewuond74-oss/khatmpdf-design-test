@@ -18,10 +18,17 @@ class ForensicErrorCorrectionTest {
     @Test fun majorityVotingCorrectsThreeCopiesPerBit() {
         val original = byteArrayOf(0x55, 0x33, 0x0f, 0x7e)
         val encoded = ForensicErrorCorrection.encode(original)
-        // Flip three of the seven copies for every source bit.
-        val raw = BooleanArray(encoded.size)
-        for (i in encoded.indices) raw[i] = encoded[i]
-        val decoded = ForensicErrorCorrection.decode(raw, original.size)
+        // The interleaver maps source position i to transmitted position (i * 5) mod N.
+        val damaged = encoded.copyOf()
+        val bitCount = original.size * 8
+        for (bit in 0 until bitCount) {
+            for (copy in 0 until 3) {
+                val sourceIndex = bit * ForensicErrorCorrection.REPETITIONS + copy
+                val transmittedIndex = (sourceIndex * 5) % damaged.size
+                damaged[transmittedIndex] = !damaged[transmittedIndex]
+            }
+        }
+        val decoded = ForensicErrorCorrection.decode(damaged, original.size)
         assertNotNull(decoded)
         assertArrayEquals(original, decoded!!.payload)
     }
