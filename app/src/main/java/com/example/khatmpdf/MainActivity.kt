@@ -96,8 +96,7 @@ class MainActivity : Activity() {
     private var imageScreenActive = false
     private var currentScreen = "home"
     private lateinit var licenseStore: LicenseStore
-    private var pendingRecipientExport = false
-    private var recipientCountLabel: TextView? = null
+    private var selectedRecipientId: String? = null
 
     companion object {
         private const val PICK_PDF = 101
@@ -106,8 +105,6 @@ class MainActivity : Activity() {
         private const val SHARE_OR_SAVE_IMAGE = 104
         private const val PICK_FORENSIC_FILE = 105
         private const val PICK_CROPPED_SCREENSHOT = 107
-        private const val PICK_RECIPIENT_REGISTRY = 108
-        private const val REQUEST_RECIPIENT_STORAGE = 109
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -265,13 +262,16 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         content.addView(watermarkText, matchWrap())
-        dictionaryCodeStatus = valueLabel("")
+        content.addView(secondaryButton("اختيار مستلم من السجل").apply {
+            setOnClickListener { showRecipientPicker() }
+        }, matchWrap())
+        dictionaryCodeStatus = valueLabel("اختر مستلماً مسجلاً قبل تفعيل الحماية")
         content.addView(dictionaryCodeStatus)
-        updateDictionaryCodeStatus()
         watermarkText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                updateDictionaryCodeStatus()
+                val chosen = selectedRecipientId?.let { ForensicRecipientRegistry(this@MainActivity).findById(it) }
+                if (chosen == null || chosen.name != s.toString()) selectedRecipientId = null
                 refreshPreview()
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -377,97 +377,16 @@ class MainActivity : Activity() {
             }
             startActivityForResult(intent, PICK_CROPPED_SCREENSHOT)
         }
-        val dictionary = secondaryButton("إدارة قاموس البصمات اللونية")
-        root.addView(dictionary, matchWrap())
-        dictionary.setOnClickListener { showWatermarkSymbolDictionaryScreen() }
+        val registry = secondaryButton("إدارة سجل المستلمين والمعرفات")
+        root.addView(registry, matchWrap())
+        registry.setOnClickListener { showRecipientRegistryScreen() }
         setContentView(scroll)
     }
 
-    private fun exportRecipientRegistry() {
-        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.M..Build.VERSION_CODES.P &&
-            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            pendingRecipientExport = true
-            requestPermissions(
-                arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                REQUEST_RECIPIENT_STORAGE
-            )
-            return
-        }
-        try {
-            val count = ForensicRecipientStore(this).exportArchive()
-            recipientCountLabel?.text = "عدد المستلمين المسجلين حالياً: $count"
-            toast("تم تحديث سجل المستلمين: $count سجلاً")
-        } catch (error: Exception) {
-            toast("تعذر حفظ السجل: ${error.localizedMessage ?: "تحقق من إذن التخزين ومساحة الهاتف"}")
-        }
-    }
-
-    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_RECIPIENT_STORAGE) {
-            val shouldExport = pendingRecipientExport
-            pendingRecipientExport = false
-            if (shouldExport && grantResults.isNotEmpty() &&
-                grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                exportRecipientRegistry()
-            } else if (shouldExport) {
-                toast("لم يُمنح إذن التخزين؛ لم يتم إنشاء النسخة الاحتياطية")
-            }
-        }
-    }
-
-    private fun watermarkSymbolDictionary(): LinkedHashMap<String, String> {
-        val json = getSharedPreferences("fingerprint_dictionary", MODE_PRIVATE)
-            .getString("entries", "{}") ?: "{}"
-        val result = linkedMapOf<String, String>()
-        try {
-            val obj = JSONObject(json)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                result[key] = obj.optString(key)
-            }
-        } catch (_: Exception) {}
-        return result
-    }
-
-    private fun saveWatermarkSymbolDictionary(entries: Map<String, String>) {
-        val obj = JSONObject()
-        entries.forEach { (label, code) -> obj.put(label, code) }
-        getSharedPreferences("fingerprint_dictionary", MODE_PRIVATE)
-            .edit().putString("entries", obj.toString()).apply()
-    }
-
-    private fun watermarkSymbolForText(watermark: String): String? {
-        val normalized = watermark.trim().replace(Regex("\\s+"), " ")
-        return watermarkSymbolDictionary()[normalized]
-    }
-
-    private fun colorForWatermark(watermark: String): Int? {
-        val value = watermarkSymbolForText(watermark) ?: return null
-        return try {
-            if (!Regex("^#[0-9A-Fa-f]{6}$").matches(value)) null else Color.parseColor(value)
-        } catch (_: Exception) { null }
-    }
-
-    private fun updateDictionaryCodeStatus() {
-        if (!::dictionaryCodeStatus.isInitialized || !::watermarkText.isInitialized) return
-        val label = watermarkText.text.toString().trim().replace(Regex("\\s+"), " ")
-        dictionaryCodeStatus.text = if (label.isBlank()) {
-            "أدخل اسم المستلم أو معرّفه"
-        } else {
-            "سيُنشأ معرّف جنائي فريد لهذا المستلم وتُدمج علامته داخل تفاصيل المحتوى دون تغيير مظهر الصفحة"
-        }
-        dictionaryCodeStatus.setTextColor(Color.rgb(20, 125, 80))
-    }
-
-    private fun showWatermarkSymbolDictionaryScreen() {
-        currentScreen = "dictionary"
+    private fun showRecipientRegistryScreen() {
+        currentScreen = "recipients"
+        imageScreenActive = false
+        val store = ForensicRecipientRegistry(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -479,156 +398,140 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(24))
         }
         scroll.addView(content)
-
-        val recipientStore = ForensicRecipientStore(this)
-        recipientCountLabel = TextView(this).apply {
-            text = "عدد المستلمين المسجلين حالياً: ${recipientStore.allTokens().size}"
-            textSize = 17f
+        content.addView(sectionTitle("سجل المستلمين المحلي"))
+        content.addView(valueLabel("لكل مستلم معرف ثابت من 8 خانات. تعديل الاسم لا يغير المعرف، وحذف المستلم يمنع إعادة استخدامه."))
+        content.addView(TextView(this).apply {
+            text = "عدد المستلمين: ${store.count()}"
+            textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(20, 90, 70))
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(8))
-        }
-        content.addView(recipientCountLabel, matchWrap())
-        content.addView(primaryButton("تحديث النسخة الاحتياطية الآن").apply {
-            setOnClickListener { exportRecipientRegistry() }
+            setPadding(0, dp(6), 0, dp(10))
         }, matchWrap())
-        content.addView(secondaryButton("استيراد سجل مستلمين محفوظ").apply {
-            setOnClickListener {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/json"
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        content.addView(primaryButton("إضافة مستلم جديد").apply {
+            setOnClickListener { showRecipientEditor(null) }
+        }, matchWrap())
+        content.addView(sectionTitle("المستلمون المسجلون"))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val recipients = store.allRecipients()
+        if (recipients.isEmpty()) {
+            list.addView(valueLabel("لا يوجد مستلمون حتى الآن. أضف مستلماً لإنشاء معرفه الثابت."))
+        } else recipients.forEach { recipient ->
+            val card = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(Color.WHITE)
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), Color.rgb(220, 228, 239))
                 }
-                startActivityForResult(intent, PICK_RECIPIENT_REGISTRY)
             }
-        }, matchWrap())
-
-        content.addView(primaryButton("إضافة مستلم ولون").apply {
-            setOnClickListener { showWatermarkSymbolMappingDialog(null, null) }
-        }, matchWrap())
-        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(sectionTitle("المستلمون والألوان المحفوظة"))
-        content.addView(listContainer, matchWrap())
-        val entries = watermarkSymbolDictionary()
-        if (entries.isEmpty()) {
-            listContainer.addView(valueLabel("لا توجد مستلمون مسجلون بعد. أضف أول مستلم واختر لونه."))
-        } else {
-            entries.forEach { (label, code) ->
-                val card = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                    setBackgroundColor(Color.WHITE)
+            card.addView(TextView(this@MainActivity).apply {
+                text = recipient.name
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(27, 42, 72))
+            })
+            card.addView(TextView(this@MainActivity).apply {
+                text = "المعرف: ${recipient.id}"
+                textSize = 18f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.rgb(20, 90, 70))
+                setPadding(0, dp(5), 0, dp(8))
+                setTextIsSelectable(true)
+            })
+            val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(secondaryButton("تعديل الاسم").apply {
+                setOnClickListener { showRecipientEditor(recipient) }
+            }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
+            actions.addView(secondaryButton("حذف").apply {
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("حذف المستلم")
+                        .setMessage("سيُحذف ربط الاسم بالمعرف، ولن يُعاد استخدام هذا المعرف لاحقاً. هل تريد المتابعة؟")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف") { _, _ ->
+                            try {
+                                store.deleteRecipient(recipient.id)
+                                showRecipientRegistryScreen()
+                                toast("تم حذف المستلم وحجز معرفه نهائياً")
+                            } catch (error: Exception) {
+                                toast(error.localizedMessage ?: "تعذر حذف المستلم")
+                            }
+                        }.show()
                 }
-                card.addView(TextView(this@MainActivity).apply {
-                    text = "النص الأصلي: $label"
-                    textSize = 15f
-                    setTextColor(Color.rgb(27, 42, 72))
-                })
-                card.addView(TextView(this@MainActivity).apply {
-                    text = "لون البصمة: $code"
-                    textSize = 18f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(try { Color.parseColor(code) } catch (_: Exception) { Color.rgb(170, 75, 45) })
-                    setPadding(0, dp(6), 0, dp(8))
-                })
-                val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-                actions.addView(secondaryButton("تعديل").apply {
-                    setOnClickListener { showWatermarkSymbolMappingDialog(label, code) }
-                }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
-                actions.addView(secondaryButton("حذف").apply {
-                    setOnClickListener {
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("حذف ربط المستلم")
-                            .setMessage("هل تريد حذف هذا الربط من القاموس؟")
-                            .setNegativeButton("إلغاء", null)
-                            .setPositiveButton("حذف") { _, _ ->
-                                val updated = watermarkSymbolDictionary()
-                                updated.remove(label)
-                                saveWatermarkSymbolDictionary(updated)
-                                showWatermarkSymbolDictionaryScreen()
-                            }.show()
-                    }
-                }, LinearLayout.LayoutParams(0, dp(46), 1f))
-                card.addView(actions)
-                listContainer.addView(card, matchWrap())
-                listContainer.addView(View(this@MainActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(1, dp(10))
-                })
-            }
+            }, LinearLayout.LayoutParams(0, dp(46), 1f))
+            card.addView(actions)
+            list.addView(card, matchWrap())
         }
+        content.addView(list, matchWrap())
+        content.addView(secondaryButton("العودة إلى الرئيسية").apply {
+            setOnClickListener { showHome() }
+        }, matchWrap())
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
-    private fun showWatermarkSymbolMappingDialog(existingLabel: String?, existingCode: String?) {
-        val fields = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
+    private fun showRecipientEditor(existing: ForensicRecipientRegistry.Recipient?) {
+        val input = EditText(this).apply {
+            hint = "اسم المستلم"
+            setSingleLine(true)
+            setText(existing?.name.orEmpty())
+            setPadding(dp(14), dp(10), dp(14), dp(10))
         }
-        val labelInput = EditText(this@MainActivity).apply {
-            hint = "اسم المستلم أو معرّفه"
-            setText(existingLabel.orEmpty())
-            minLines = 1
-            maxLines = 2
-            gravity = Gravity.TOP or Gravity.START
-        }
-        var selectedHex = existingCode?.takeIf { Regex("^#[0-9A-Fa-f]{6}$").matches(it) }
-            ?: fingerprintColors.first().second
-        val selectedColorLabel = TextView(this@MainActivity).apply {
-            text = "اللون المختار: $selectedHex"
-            textSize = 16f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor(selectedHex))
-            setPadding(0, dp(10), 0, dp(10))
-        }
-        fields.addView(labelInput, matchWrap())
-        fields.addView(secondaryButton("اختيار لون من قائمة الـ 50 لوناً").apply {
-            setOnClickListener {
-                val items = fingerprintColors.map { "${it.first} • ${it.second}" }.toTypedArray()
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("اختر لون البصمة")
-                    .setItems(items) { _, which ->
-                        selectedHex = fingerprintColors[which].second
-                        selectedColorLabel.text = "اللون المختار: $selectedHex"
-                        selectedColorLabel.setTextColor(Color.parseColor(selectedHex))
-                    }
-                    .show()
-            }
-        }, matchWrap())
-        fields.addView(selectedColorLabel, matchWrap())
         val dialog = AlertDialog.Builder(this)
-            .setTitle(if (existingLabel == null) "إضافة مستلم ولون" else "تعديل لون المستلم")
-            .setView(fields)
+            .setTitle(if (existing == null) "إضافة مستلم" else "تعديل اسم المستلم")
+            .setView(input)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val label = labelInput.text.toString().trim().replace(Regex("\\s+"), " ")
-                if (label.isBlank()) {
-                    labelInput.error = "أدخل اسم المستلم أو معرّفه"
+                val name = input.text.toString().trim().replace(Regex("\\s+"), " ")
+                if (name.isBlank()) {
+                    input.error = "أدخل اسم المستلم"
                     return@setOnClickListener
                 }
-                val updated = watermarkSymbolDictionary()
-                if (existingLabel != null) updated.remove(existingLabel)
-                if (updated.containsKey(label)) {
-                    labelInput.error = "هذا المستلم مسجل مسبقاً"
-                    return@setOnClickListener
+                try {
+                    val registry = ForensicRecipientRegistry(this)
+                    val saved = if (existing == null) registry.addRecipient(name)
+                        else registry.renameRecipient(existing.id, name)
+                    dialog.dismiss()
+                    showRecipientRegistryScreen()
+                    toast(if (existing == null) "تم إنشاء المعرف: ${saved.id}" else "تم تعديل الاسم مع الاحتفاظ بالمعرف")
+                } catch (error: Exception) {
+                    input.error = error.localizedMessage ?: "تعذر حفظ المستلم"
                 }
-                val duplicateColor = updated.entries.firstOrNull { it.value.equals(selectedHex, ignoreCase = true) }
-                if (duplicateColor != null) {
-                    toast("هذا اللون مرتبط بمستلم آخر: " + duplicateColor.key)
-                    return@setOnClickListener
-                }
-                updated[label] = selectedHex
-                saveWatermarkSymbolDictionary(updated)
-                dialog.dismiss()
-                showWatermarkSymbolDictionaryScreen()
-                toast("تم حفظ لون البصمة في القاموس")
             }
         }
         dialog.show()
+    }
+
+    private fun showRecipientPicker() {
+        val recipients = ForensicRecipientRegistry(this).allRecipients()
+        if (recipients.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("سجل المستلمين فارغ")
+                .setMessage("أضف مستلماً أولاً من شاشة إدارة سجل المستلمين.")
+                .setPositiveButton("إدارة المستلمين") { _, _ -> showRecipientRegistryScreen() }
+                .setNegativeButton("إلغاء", null)
+                .show()
+            return
+        }
+        val labels = recipients.map { "${it.name} — ${it.id}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("اختر المستلم")
+            .setItems(labels) { _, which ->
+                val selected = recipients[which]
+                selectedRecipientId = selected.id
+                if (::watermarkText.isInitialized) watermarkText.setText(selected.name)
+                if (::dictionaryCodeStatus.isInitialized) {
+                    dictionaryCodeStatus.text = "معرف المستلم الثابت: ${selected.id}"
+                    dictionaryCodeStatus.setTextColor(Color.rgb(20, 125, 80))
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun buildImagesScreen() {
@@ -690,10 +593,15 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         content.addView(watermarkText, matchWrap())
+        content.addView(secondaryButton("اختيار مستلم من السجل").apply {
+            setOnClickListener { showRecipientPicker() }
+        }, matchWrap())
+        content.addView(valueLabel("اختر مستلماً مسجلاً قبل تفعيل الحماية"))
         watermarkText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                updateDictionaryCodeStatus()
+                val chosen = selectedRecipientId?.let { ForensicRecipientRegistry(this@MainActivity).findById(it) }
+                if (chosen == null || chosen.name != s.toString()) selectedRecipientId = null
                 refreshImagePreview()
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -718,9 +626,8 @@ class MainActivity : Activity() {
             return
         }
         val requestId = imagePreviewRequest.incrementAndGet()
-        val recipient = if (::watermarkText.isInitialized) watermarkText.text.toString().trim() else ""
-        if (recipient.isBlank()) {
-            imagePreviewHint.text = "أدخل اسم المستلم لمعاينة البصمة اللونية"
+        if (selectedRecipientId.isNullOrBlank()) {
+            imagePreviewHint.text = "اختر مستلماً مسجلاً لمعاينة الملف"
             return
         }
         imagePreviewHint.text = "جارٍ تحميل المعاينة الأصلية..."
@@ -750,9 +657,8 @@ class MainActivity : Activity() {
 
     private fun refreshPreview() {
         val source = inputUri ?: return
-        val recipient = watermarkText.text.toString().trim()
-        if (recipient.isBlank()) {
-            previewHint.text = "أدخل اسم المستلم لمعاينة البصمة اللونية"
+        if (selectedRecipientId.isNullOrBlank()) {
+            previewHint.text = "اختر مستلماً مسجلاً لمعاينة الملف"
             return
         }
         val requestId = previewRequest.incrementAndGet()
@@ -858,24 +764,6 @@ class MainActivity : Activity() {
         }
         if (requestCode == PICK_CROPPED_SCREENSHOT && data.data != null) {
             extractCroppedScreenshotForensicMark(data.data!!)
-            return
-        }
-        if (requestCode == PICK_RECIPIENT_REGISTRY && data.data != null) {
-            try {
-                val result = ForensicRecipientStore(this).importArchive(data.data!!)
-                recipientCountLabel?.text = "عدد المستلمين المسجلين حالياً: ${result.total}"
-                AlertDialog.Builder(this)
-                    .setTitle("تم استيراد سجل المستلمين")
-                    .setMessage("معرفات أضيفت: ${result.added}\nسجلات موجودة مسبقاً: ${result.skipped}\nتعارضات لم يتم استبدالها: ${result.conflicts}\nإجمالي السجلات: ${result.total}")
-                    .setPositiveButton("حسناً", null)
-                    .show()
-            } catch (error: Exception) {
-                AlertDialog.Builder(this)
-                    .setTitle("تعذر استيراد سجل المستلمين")
-                    .setMessage(error.localizedMessage ?: "ملف السجل غير صالح")
-                    .setPositiveButton("حسناً", null)
-                    .show()
-            }
             return
         }
         if (requestCode == PICK_IMAGES && data.data != null) {
@@ -1141,19 +1029,6 @@ class MainActivity : Activity() {
             .setPositiveButton("حسناً", null)
             .show()
     }
-    private fun drawColorFingerprint(bitmap: Bitmap, color: Int, opacity: Int) {
-        if (bitmap.width <= 0 || bitmap.height <= 0) return
-
-        val alpha = (opacity.coerceIn(1, 100) * 255 / 100).coerceIn(1, 255)
-        val overlayColor = Color.argb(
-            alpha,
-            Color.red(color),
-            Color.green(color),
-            Color.blue(color)
-        )
-        Canvas(bitmap).drawColor(overlayColor, PorterDuff.Mode.SRC_OVER)
-    }
-
     private fun shareOutput() {
         val uri = outputUri
         if (uri == null) {
