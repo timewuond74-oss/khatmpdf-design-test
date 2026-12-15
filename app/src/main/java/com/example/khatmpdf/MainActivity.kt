@@ -21,12 +21,10 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.provider.MediaStore
-import android.os.Environment
 import android.content.ContentValues
 import android.graphics.Matrix
 import android.graphics.ImageDecoder
 import android.os.Build
-import android.graphics.PorterDuff
 import androidx.exifinterface.media.ExifInterface
 import android.text.Editable
 import android.text.Layout
@@ -39,7 +37,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.ProgressBar
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -47,30 +44,14 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import java.io.File
-import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import org.json.JSONObject
-import androidx.core.content.FileProvider
 import kotlin.math.max
 import kotlin.math.min
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
 
-    private val fingerprintColors = listOf(
-        "أحمر داكن" to "#8E0000", "أحمر" to "#D32F2F", "قرمزي" to "#C2185B", "وردي" to "#E91E63", "مرجاني" to "#FF6F61",
-        "برتقالي داكن" to "#E65100", "برتقالي" to "#F57C00", "كهرماني" to "#FF8F00", "ذهبي" to "#D4A017", "أصفر داكن" to "#B59B00",
-        "زيتوني" to "#727B18", "أخضر زيتوني" to "#556B2F", "أخضر داكن" to "#1B5E20", "أخضر" to "#2E7D32", "زمردي" to "#008F68",
-        "نعناعي داكن" to "#00897B", "فيروزي" to "#0097A7", "سماوي داكن" to "#0085A1", "سماوي" to "#00ACC1", "تركوازي" to "#26A69A",
-        "أزرق داكن" to "#0D47A1", "أزرق" to "#1565C0", "أزرق ملكي" to "#304FFE", "نيلي" to "#3949AB", "كحلي" to "#172554",
-        "بنفسجي داكن" to "#4A148C", "بنفسجي" to "#6A1B9A", "أرجواني" to "#8E24AA", "موف" to "#AB47BC", "لافندر" to "#7E57C2",
-        "بني داكن" to "#4E342E", "بني" to "#795548", "نحاسي" to "#A65E2E", "صدئي" to "#A84300", "رمادي فحمي" to "#37474F",
-        "رمادي داكن" to "#546E7A", "رمادي" to "#757575", "رمادي فاتح" to "#9E9E9E", "فضي" to "#90A4AE", "أسود مزرق" to "#263238",
-        "أحمر طوبي" to "#A94442", "وردي غباري" to "#AD6A75", "خوخي" to "#D9826B", "مشمشي" to "#E6A15C", "خردلي" to "#9A7B16",
-        "أخضر غابي" to "#2F5D50", "أخضر بحري" to "#00695C", "أزرق فولاذي" to "#456990", "أزرق محيطي" to "#22577A", "أرجواني داكن" to "#5E2750"
-    )
     private val previewRequest = AtomicInteger(0)
     private var inputUri: Uri? = null
     private var outputUri: Uri? = null
@@ -84,12 +65,8 @@ class MainActivity : Activity() {
     private lateinit var watermarkText: EditText
     private lateinit var previewImage: ImageView
     private lateinit var previewHint: TextView
-    private lateinit var alphaLabel: TextView
-    private lateinit var alphaSeek: SeekBar
     private lateinit var generateButton: Button
     private var selectedName = "document.pdf"
-    private var isGenerating = false
-    private lateinit var imagePreviewContainer: LinearLayout
     private lateinit var imageSelectionStatus: TextView
     private lateinit var imageProtectButton: Button
     private lateinit var dictionaryCodeStatus: TextView

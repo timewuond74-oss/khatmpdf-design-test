@@ -1,7 +1,5 @@
 package com.example.khatmpdf
 
-import java.nio.ByteBuffer
-
 /**
  * Compact logical payload for the new forensic signal.
  *
