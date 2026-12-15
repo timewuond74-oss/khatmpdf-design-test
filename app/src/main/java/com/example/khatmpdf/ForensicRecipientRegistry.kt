@@ -11,7 +11,7 @@ import java.security.SecureRandom
  * Deleted IDs are retained as tombstones and are never issued again.
  */
 internal class ForensicRecipientRegistry(context: Context) {
-    data class Recipient(val name: String, val id: String)
+    data class Recipient(val name: String, val id: String, val phone: String? = null)
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val random = SecureRandom()
@@ -31,7 +31,7 @@ internal class ForensicRecipientRegistry(context: Context) {
                 repeat(ID_LENGTH) { append(ALPHABET[random.nextInt(ALPHABET.length)]) }
             }
         } while (records.containsKey(id) || retired.contains(id))
-        records[id] = Recipient(normalized, id)
+        records[id] = Recipient(normalized, id, null)
         writeRecords(records)
         return records.getValue(id)
     }
@@ -61,6 +61,18 @@ internal class ForensicRecipientRegistry(context: Context) {
         writeRetiredIds(retired)
     }
 
+    /** Save an optional phone number without changing the permanent forensic ID. */
+    @Synchronized
+    fun updateRecipientPhone(id: String, phone: String?): Recipient {
+        val records = readRecords()
+        val current = records[id] ?: throw IllegalArgumentException("المستلم غير موجود")
+        val normalizedPhone = phone?.trim()?.takeIf { it.isNotEmpty() }
+        val updated = current.copy(phone = normalizedPhone)
+        records[id] = updated
+        writeRecords(records)
+        return updated
+    }
+
     @Synchronized
     fun findById(id: String): Recipient? = readRecords()[id]
 
@@ -85,9 +97,19 @@ internal class ForensicRecipientRegistry(context: Context) {
         val keys = json.keys()
         while (keys.hasNext()) {
             val id = keys.next()
-            val name = json.optString(id).trim()
+            val value = json.opt(id)
+            val name: String
+            val phone: String?
+            if (value is JSONObject) {
+                name = value.optString("name").trim()
+                phone = value.optString("phone").takeIf { it.isNotBlank() && it != "null" }
+            } else {
+                // Backward compatibility for registries that stored each name as a plain JSON string.
+                name = value?.toString()?.trim().orEmpty()
+                phone = null
+            }
             if (ForensicPayloadV1.isValidRecipientId(id) && name.isNotEmpty()) {
-                result[id] = Recipient(name, id)
+                result[id] = Recipient(name, id, phone)
             }
         }
         return result
@@ -95,7 +117,12 @@ internal class ForensicRecipientRegistry(context: Context) {
 
     private fun writeRecords(records: Map<String, Recipient>) {
         val json = JSONObject()
-        records.values.forEach { json.put(it.id, it.name) }
+        records.values.forEach { recipient ->
+            json.put(recipient.id, JSONObject().apply {
+                put("name", recipient.name)
+                put("phone", recipient.phone ?: JSONObject.NULL)
+            })
+        }
         check(prefs.edit().putString(KEY_RECORDS, json.toString()).commit()) {
             "تعذر حفظ سجل المستلمين محلياً"
         }
