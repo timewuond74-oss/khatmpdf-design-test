@@ -85,6 +85,14 @@ class MainActivity : Activity() {
         private const val SHARE_OR_SAVE_IMAGE = 104
         private const val PICK_FORENSIC_FILE = 105
         private const val PICK_CROPPED_SCREENSHOT = 107
+        private const val STATE_SCREEN = "state_screen"
+        private const val STATE_INPUT_URI = "state_input_uri"
+        private const val STATE_OUTPUT_URI = "state_output_uri"
+        private const val STATE_PROTECTED_IMAGE_URI = "state_protected_image_uri"
+        private const val STATE_SELECTED_IMAGE_URIS = "state_selected_image_uris"
+        private const val STATE_SELECTED_NAME = "state_selected_name"
+        private const val STATE_SELECTED_IMAGE_NAME = "state_selected_image_name"
+        private const val STATE_RECIPIENT_TEXT = "state_recipient_text"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,10 +100,55 @@ class MainActivity : Activity() {
         // السماح بلقطات الشاشة وتسجيل الشاشة؛ لا نفرض FLAG_SECURE.
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         licenseStore = LicenseStore(this)
-        if (licenseStore.status().active) showHome() else showLicenseScreen()
+        if (licenseStore.status().active) {
+            if (savedInstanceState == null) showHome() else restoreScreenState(savedInstanceState)
+        } else showLicenseScreen()
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 901)
         }
+    }
+
+    private fun restoreScreenState(state: Bundle) {
+        inputUri = state.getParcelable(STATE_INPUT_URI)
+        outputUri = state.getParcelable(STATE_OUTPUT_URI)
+        protectedImageUri = state.getParcelable(STATE_PROTECTED_IMAGE_URI)
+        selectedName = state.getString(STATE_SELECTED_NAME) ?: "document.pdf"
+        selectedImageName = state.getString(STATE_SELECTED_IMAGE_NAME) ?: "image"
+        selectedImageUris.clear()
+        state.getParcelableArrayList<Uri>(STATE_SELECTED_IMAGE_URIS)?.let { selectedImageUris.addAll(it) }
+
+        when (state.getString(STATE_SCREEN)) {
+            "pdf" -> {
+                buildPdfScreen()
+                watermarkText.setText(state.getString(STATE_RECIPIENT_TEXT).orEmpty())
+                selectedNameLabel.text = if (inputUri == null) "اسم الملف: لم يتم اختيار ملف" else "اسم الملف: $selectedName"
+                if (inputUri != null) {
+                    status.text = "تم اختيار الملف: $selectedName"
+                    refreshPreview()
+                }
+            }
+            "images" -> {
+                buildImagesScreen()
+                watermarkText.setText(state.getString(STATE_RECIPIENT_TEXT).orEmpty())
+                selectedImageNameLabel.text = if (selectedImageUris.isEmpty()) "اسم الصورة: لم يتم اختيار صورة" else "اسم الصورة: $selectedImageName"
+                updateImageSelectionLabel(selectedImageUris.size)
+                if (selectedImageUris.isNotEmpty()) refreshImagePreview()
+            }
+            "recipients" -> showRecipientRegistryScreen()
+            else -> showHome()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_SCREEN, currentScreen)
+        outState.putParcelable(STATE_INPUT_URI, inputUri)
+        outState.putParcelable(STATE_OUTPUT_URI, outputUri)
+        outState.putParcelable(STATE_PROTECTED_IMAGE_URI, protectedImageUri)
+        outState.putParcelableArrayList(STATE_SELECTED_IMAGE_URIS, ArrayList(selectedImageUris))
+        outState.putString(STATE_SELECTED_NAME, selectedName)
+        outState.putString(STATE_SELECTED_IMAGE_NAME, selectedImageName)
+        if (::watermarkText.isInitialized) outState.putString(STATE_RECIPIENT_TEXT, watermarkText.text?.toString().orEmpty())
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
