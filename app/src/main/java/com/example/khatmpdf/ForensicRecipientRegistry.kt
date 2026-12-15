@@ -55,10 +55,18 @@ internal class ForensicRecipientRegistry(context: Context) {
     fun deleteRecipient(id: String) {
         val records = readRecords()
         require(records.remove(id) != null) { "المستلم غير موجود" }
-        writeRecords(records)
         val retired = readRetiredIds()
         retired.add(id)
-        writeRetiredIds(retired)
+        val recordsJson = JSONObject()
+        records.values.forEach { recordsJson.put(it.id, it.name) }
+        val retiredJson = JSONArray()
+        retired.sorted().forEach { retiredJson.put(it) }
+        check(
+            prefs.edit()
+                .putString(KEY_RECORDS, recordsJson.toString())
+                .putString(KEY_RETIRED, retiredJson.toString())
+                .commit()
+        ) { "تعذر حفظ حذف المستلم وتثبيت معرفه ضمن المعرفات المحظورة" }
     }
 
     @Synchronized
