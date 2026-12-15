@@ -29,6 +29,17 @@ class ForensicErrorCorrectionTest {
         assertArrayEquals(original, decoded!!.payload)
     }
 
+    @Test fun interleavingIsReversibleForPayloadLengthsDivisibleByFive() {
+        // These lengths previously produced a non-permutation with the fixed stride of five.
+        for (length in listOf(5, 10, 15, 20)) {
+            val original = ByteArray(length) { index -> (index * 37 + length).toByte() }
+            val encoded = ForensicErrorCorrection.encode(original)
+            val decoded = ForensicErrorCorrection.decode(encoded, original.size)
+            assertNotNull("length=$length", decoded)
+            assertArrayEquals("length=$length", original, decoded!!.payload)
+        }
+    }
+
     @Test fun rejectsWrongEncodedLength() {
         assertNull(ForensicErrorCorrection.decode(BooleanArray(12), 1))
     }
