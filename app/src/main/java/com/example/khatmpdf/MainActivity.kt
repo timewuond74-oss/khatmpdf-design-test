@@ -823,22 +823,27 @@ class MainActivity : Activity() {
             .show()
     }
     private fun shareImage(uri: Uri) {
-        // Preserve the source filename; only local name collisions add a numbered suffix.
+        // Keep the original filename in the share metadata and use the actual output MIME type.
         val name = selectedImageName
+        val mimeType = contentResolver.getType(uri)
+            ?.takeIf { it.startsWith("image/") }
+            ?: selectedImageUris.firstOrNull()?.let { contentResolver.getType(it) }
+                ?.takeIf { it.startsWith("image/") }
+            ?: "image/*"
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newUri(contentResolver, "صورة محمية", uri)
+            clipData = ClipData.newUri(contentResolver, name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val saveIntent = Intent(this, SaveToPhoneActivity::class.java).apply {
             action = SaveToPhoneActivity.ACTION_SAVE
             putParcelableArrayListExtra(SaveToPhoneActivity.EXTRA_URIS, arrayListOf(uri))
             putStringArrayListExtra(SaveToPhoneActivity.EXTRA_NAMES, arrayListOf(name))
-            putExtra(SaveToPhoneActivity.EXTRA_MIME, "image/jpeg")
+            putExtra(SaveToPhoneActivity.EXTRA_MIME, mimeType)
             putExtra(SaveToPhoneActivity.EXTRA_SUBFOLDER, "الصور")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = ClipData.newUri(contentResolver, "صورة محمية", uri)
+            clipData = ClipData.newUri(contentResolver, name, uri)
         }
         startActivity(Intent.createChooser(shareIntent, "مشاركة الصورة المحمية").apply {
             putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(saveIntent))
@@ -1003,17 +1008,21 @@ class MainActivity : Activity() {
         val names = uris.indices.map { index ->
             if (index == 0) selectedImageName else queryDisplayName(uris[index]) ?: "image_${index + 1}"
         }
+        val mimeTypes = uris.map { uri ->
+            contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/*"
+        }.distinct()
+        val mimeType = if (mimeTypes.size == 1) mimeTypes.first() else "image/*"
         val intent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).apply {
-                type = "image/jpeg"
+                type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uris[0])
-                clipData = ClipData.newUri(contentResolver, "صورة محمية", uris[0])
+                clipData = ClipData.newUri(contentResolver, names[0], uris[0])
             }
         } else {
             Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "image/jpeg"
+                type = mimeType
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                clipData = ClipData.newUri(contentResolver, "صور محمية", uris[0])
+                clipData = ClipData.newUri(contentResolver, names[0], uris[0])
                 for (i in 1 until uris.size) clipData?.addItem(ClipData.Item(uris[i]))
             }
         }
@@ -1022,9 +1031,9 @@ class MainActivity : Activity() {
             action = SaveToPhoneActivity.ACTION_SAVE
             putParcelableArrayListExtra(SaveToPhoneActivity.EXTRA_URIS, uris)
             putStringArrayListExtra(SaveToPhoneActivity.EXTRA_NAMES, ArrayList(names))
-            putExtra(SaveToPhoneActivity.EXTRA_MIME, "image/jpeg")
+            putExtra(SaveToPhoneActivity.EXTRA_MIME, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = ClipData.newUri(contentResolver, "صور محمية", uris[0])
+            clipData = ClipData.newUri(contentResolver, names[0], uris[0])
             for (i in 1 until uris.size) clipData?.addItem(ClipData.Item(uris[i]))
         }
         startActivity(Intent.createChooser(intent, "مشاركة الصور المحمية").apply {
