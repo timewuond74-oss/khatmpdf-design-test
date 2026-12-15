@@ -1,21 +1,19 @@
 package com.example.khatmpdf
 
 /**
- * Compact logical payload for the new forensic signal.
+ * Encodes only the recipient identifier as semantic payload.
  *
- * The recipient identifier is exactly eight uppercase base-36 characters.
- * This class only serializes and validates the payload; it is not an image
- * watermarking or error-correction implementation.
+ * The eight-character base-36 ID is packed into six bytes. No version,
+ * recipient name, phone, timestamp, file metadata, checksum, or device data
+ * is included. Error-correction redundancy is handled separately.
  */
-internal object ForensicPayloadV1 {
-    private const val VERSION: Int = 1
+internal object ForensicRecipientIdCodec {
     private const val ID_LENGTH = 8
-    private const val BODY_LENGTH = 7 // version + 6-byte recipient ID
-    private const val PAYLOAD_LENGTH = 9 // body + CRC-16
+    private const val ENCODED_LENGTH = 6
     private const val ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     private const val ID_SPACE = 2_821_109_907_456L // 36^8
 
-    data class Payload(val recipientId: String, val version: Int = VERSION)
+    data class DecodedId(val recipientId: String)
 
     fun isValidRecipientId(value: String): Boolean {
         if (value.length != ID_LENGTH) return false
@@ -24,28 +22,24 @@ internal object ForensicPayloadV1 {
     }
 
     fun encode(recipientId: String): ByteArray {
-        require(isValidRecipientId(recipientId)) { "Recipient ID must be eight uppercase letters or digits" }
-        val body = ByteArray(BODY_LENGTH)
-        body[0] = VERSION.toByte()
+        require(isValidRecipientId(recipientId)) {
+            "Recipient ID must be eight uppercase letters or digits"
+        }
+        val bytes = ByteArray(ENCODED_LENGTH)
         var value = idToNumber(recipientId)
-        for (i in 6 downTo 1) {
-            body[i] = (value and 0xff).toByte()
+        for (i in ENCODED_LENGTH - 1 downTo 0) {
+            bytes[i] = (value and 0xff).toByte()
             value = value ushr 8
         }
-        val crc = crc16(body)
-        return body + byteArrayOf((crc ushr 8).toByte(), crc.toByte())
+        return bytes
     }
 
-    fun decode(bytes: ByteArray): Payload? {
-        if (bytes.size != PAYLOAD_LENGTH) return null
-        val body = bytes.copyOfRange(0, BODY_LENGTH)
-        if ((body[0].toInt() and 0xff) != VERSION) return null
-        val expected = ((bytes[7].toInt() and 0xff) shl 8) or (bytes[8].toInt() and 0xff)
-        if (crc16(body) != expected) return null
+    fun decode(bytes: ByteArray): DecodedId? {
+        if (bytes.size != ENCODED_LENGTH) return null
         var value = 0L
-        for (i in 1..6) value = (value shl 8) or (body[i].toLong() and 0xffL)
+        for (byte in bytes) value = (value shl 8) or (byte.toLong() and 0xffL)
         if (value >= ID_SPACE) return null
-        return Payload(numberToId(value))
+        return DecodedId(numberToId(value))
     }
 
     private fun idToNumber(id: String): Long {
@@ -62,17 +56,5 @@ internal object ForensicPayloadV1 {
             value /= 36L
         }
         return String(chars)
-    }
-
-    private fun crc16(data: ByteArray): Int {
-        var crc = 0xffff
-        for (byte in data) {
-            crc = crc xor ((byte.toInt() and 0xff) shl 8)
-            repeat(8) {
-                crc = if ((crc and 0x8000) != 0) ((crc shl 1) xor 0x1021) else (crc shl 1)
-                crc = crc and 0xffff
-            }
-        }
-        return crc
     }
 }
