@@ -466,15 +466,29 @@ class MainActivity : Activity() {
             setText(existing?.name.orEmpty())
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
+        val phoneInput = EditText(this).apply {
+            hint = "رقم الهاتف (اختياري)"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setSingleLine(true)
+            setText(existing?.phone.orEmpty())
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(4), dp(8), dp(2))
+            addView(input, matchWrap())
+            addView(phoneInput, matchWrap())
+        }
         val dialog = AlertDialog.Builder(this)
-            .setTitle(if (existing == null) "إضافة مستلم" else "تعديل اسم المستلم")
-            .setView(input)
+            .setTitle(if (existing == null) "إضافة مستلم" else "تعديل بيانات المستلم")
+            .setView(fields)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("حفظ", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val name = input.text.toString().trim().replace(Regex("\\s+"), " ")
+                val phone = phoneInput.text.toString().trim().takeIf { it.isNotEmpty() }
                 if (name.isBlank()) {
                     input.error = "أدخل اسم المستلم"
                     return@setOnClickListener
@@ -483,11 +497,12 @@ class MainActivity : Activity() {
                     val registry = ForensicRecipientRegistry(this)
                     val saved = if (existing == null) registry.addRecipient(name)
                         else registry.renameRecipient(existing.id, name)
+                    val withPhone = registry.updateRecipientPhone(saved.id, phone)
                     dialog.dismiss()
                     showRecipientRegistryScreen()
-                    toast(if (existing == null) "تم إنشاء المعرف: ${saved.id}" else "تم تعديل الاسم مع الاحتفاظ بالمعرف")
+                    toast(if (existing == null) "تم إنشاء المعرف: ${withPhone.id}" else "تم تعديل البيانات مع الاحتفاظ بالمعرف")
                 } catch (error: Exception) {
-                    input.error = error.localizedMessage ?: "تعذر حفظ المستلم"
+                    input.error = error.localizedMessage ?: "تعذر حفظ بيانات المستلم"
                 }
             }
         }
