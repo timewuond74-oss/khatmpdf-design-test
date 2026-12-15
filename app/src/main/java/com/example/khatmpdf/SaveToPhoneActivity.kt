@@ -67,28 +67,32 @@ class SaveToPhoneActivity : Activity() {
         Thread {
             var saved = 0
             var lastError: String? = null
-            val saveStamp = System.currentTimeMillis().toString() + "_" + java.util.UUID.randomUUID().toString().take(8)
+            val reservedNames = mutableSetOf<String>()
             for (index in sources.indices) {
                 try {
                     val requestedName = names[index]
                     val dot = requestedName.lastIndexOf('.')
                     val base = if (dot > 0) requestedName.substring(0, dot) else requestedName
                     val extension = if (dot > 0) requestedName.substring(dot) else ""
-                    val suffix = if (sources.size > 1) "_${index + 1}" else ""
-                    var outputName = "${base}_${saveStamp}${suffix}${extension}"
-
+                    val root = File(Environment.getExternalStorageDirectory(), "أرشيف نظام الحماية")
+                    val folder = File(root, subfolder)
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                        val root = File(Environment.getExternalStorageDirectory(), "أرشيف نظام الحماية")
-                        val folder = File(root, subfolder)
                         if (!folder.exists() && !folder.mkdirs()) {
                             throw IllegalStateException("تعذر إنشاء مجلد أرشيف نظام الحماية")
                         }
-                        var collision = 1
-                        while (File(folder, outputName).exists()) {
-                            outputName = "${base}_${saveStamp}${suffix}_${collision}${extension}"
-                            collision++
-                        }
                     }
+                    val relativePath = "أرشيف نظام الحماية/$subfolder/"
+                    var outputName = requestedName
+                    var collision = 1
+                    while (outputName in reservedNames || if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            mediaStoreNameExists(outputName, relativePath)
+                        } else {
+                            File(folder, outputName).exists()
+                        }) {
+                        outputName = "$base ($collision)$extension"
+                        collision++
+                    }
+                    reservedNames.add(outputName)
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val values = ContentValues().apply {
@@ -133,6 +137,17 @@ class SaveToPhoneActivity : Activity() {
                 finish()
             }
         }.start()
+    }
+
+    private fun mediaStoreNameExists(displayName: String, relativePath: String): Boolean {
+        val cursor = contentResolver.query(
+            MediaStore.Files.getContentUri("external"),
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+            arrayOf(displayName, relativePath),
+            null
+        )
+        return cursor?.use { it.moveToFirst() } ?: false
     }
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
