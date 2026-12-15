@@ -64,6 +64,14 @@ internal class ForensicRecipientRegistry(context: Context) {
     @Synchronized
     fun findById(id: String): Recipient? = readRecords()[id]
 
+    /** Match a typed recipient name when the protection action is requested. */
+    @Synchronized
+    fun findByName(name: String): Recipient? {
+        val normalized = normalizeName(name)
+        if (normalized.isEmpty()) return null
+        return readRecords().values.firstOrNull { it.name.equals(normalized, ignoreCase = true) }
+    }
+
     @Synchronized
     fun allRecipients(): List<Recipient> =
         readRecords().values.sortedBy { it.name.lowercase() }

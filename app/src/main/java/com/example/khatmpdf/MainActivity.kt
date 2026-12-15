@@ -73,7 +73,6 @@ class MainActivity : Activity() {
     private var imageScreenActive = false
     private var currentScreen = "home"
     private lateinit var licenseStore: LicenseStore
-    private var selectedRecipientId: String? = null
 
     companion object {
         private const val PICK_PDF = 101
@@ -228,27 +227,20 @@ class MainActivity : Activity() {
         }
         content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(48)))
 
-        content.addView(sectionTitle("3. معرّف المستلم"))
+        content.addView(sectionTitle("3. اسم المستلم"))
         watermarkText = EditText(this).apply {
             textSize = 17f
             setSingleLine(false)
             minLines = 1
             maxLines = 2
-            hint = "أدخل اسم المستلم أو معرّفه"
+            hint = "اكتب اسم المستلم المسجل"
             setPadding(dp(14), dp(10), dp(14), dp(10))
             setBackgroundColor(Color.WHITE)
         }
         content.addView(watermarkText, matchWrap())
-        content.addView(secondaryButton("اختيار مستلم من السجل").apply {
-            setOnClickListener { showRecipientPicker() }
-        }, matchWrap())
-        dictionaryCodeStatus = valueLabel("اختر مستلماً مسجلاً قبل تفعيل الحماية")
-        content.addView(dictionaryCodeStatus)
         watermarkText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val chosen = selectedRecipientId?.let { ForensicRecipientRegistry(this@MainActivity).findById(it) }
-                if (chosen == null || chosen.name != s.toString()) selectedRecipientId = null
                 refreshPreview()
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -484,33 +476,6 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun showRecipientPicker() {
-        val recipients = ForensicRecipientRegistry(this).allRecipients()
-        if (recipients.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle("سجل المستلمين فارغ")
-                .setMessage("أضف مستلماً أولاً من شاشة إدارة سجل المستلمين.")
-                .setPositiveButton("إدارة المستلمين") { _, _ -> showRecipientRegistryScreen() }
-                .setNegativeButton("إلغاء", null)
-                .show()
-            return
-        }
-        val labels = recipients.map { "${it.name} — ${it.id}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("اختر المستلم")
-            .setItems(labels) { _, which ->
-                val selected = recipients[which]
-                selectedRecipientId = selected.id
-                if (::watermarkText.isInitialized) watermarkText.setText(selected.name)
-                if (::dictionaryCodeStatus.isInitialized) {
-                    dictionaryCodeStatus.text = "معرف المستلم الثابت: ${selected.id}"
-                    dictionaryCodeStatus.setTextColor(Color.rgb(20, 125, 80))
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
     private fun buildImagesScreen() {
         if (!ensureLicense()) return
         currentScreen = "images"
@@ -560,7 +525,7 @@ class MainActivity : Activity() {
         imagePreviewHint = valueLabel("اختر صورة لعرض المعاينة")
         content.addView(imagePreviewHint)
 
-        content.addView(sectionTitle("3. معرّف المستلم"))
+        content.addView(sectionTitle("3. اسم المستلم"))
         watermarkText = EditText(this).apply {
             textSize = 17f
             minLines = 1
@@ -570,15 +535,9 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         content.addView(watermarkText, matchWrap())
-        content.addView(secondaryButton("اختيار مستلم من السجل").apply {
-            setOnClickListener { showRecipientPicker() }
-        }, matchWrap())
-        content.addView(valueLabel("اختر مستلماً مسجلاً قبل تفعيل الحماية"))
         watermarkText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val chosen = selectedRecipientId?.let { ForensicRecipientRegistry(this@MainActivity).findById(it) }
-                if (chosen == null || chosen.name != s.toString()) selectedRecipientId = null
                 refreshImagePreview()
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -603,10 +562,6 @@ class MainActivity : Activity() {
             return
         }
         val requestId = imagePreviewRequest.incrementAndGet()
-        if (selectedRecipientId.isNullOrBlank()) {
-            imagePreviewHint.text = "اختر مستلماً مسجلاً لمعاينة الملف"
-            return
-        }
         imagePreviewHint.text = "جارٍ تحميل المعاينة الأصلية..."
         executor.execute {
             var bitmap: Bitmap? = null
@@ -634,10 +589,6 @@ class MainActivity : Activity() {
 
     private fun refreshPreview() {
         val source = inputUri ?: return
-        if (selectedRecipientId.isNullOrBlank()) {
-            previewHint.text = "اختر مستلماً مسجلاً لمعاينة الملف"
-            return
-        }
         val requestId = previewRequest.incrementAndGet()
         previewHint.text = "معاينة أصلية دون تغيير؛ العلامة الجنائية لا تظهر للعين"
         executor.execute {
@@ -803,7 +754,22 @@ class MainActivity : Activity() {
     }
 
 
+    private fun validateRecipientBeforeProtection(): Boolean {
+        val enteredName = watermarkText.text?.toString().orEmpty()
+        if (ForensicRecipientRegistry(this).findByName(enteredName) != null) return true
+
+        AlertDialog.Builder(this)
+            .setTitle("اسم المستلم غير مسجل")
+            .setMessage("هذا الاسم غير موجود في سجل المستلمين. يرجى إضافته إلى السجل أولاً.")
+            .setPositiveButton("إدارة سجل المستلمين") { _, _ -> showRecipientRegistryScreen() }
+            .setNegativeButton("حسناً", null)
+            .show()
+        watermarkText.error = "اسم غير مسجل"
+        return false
+    }
+
     private fun prepareImagesOutput(imageStatus: TextView, button: Button) {
+        if (!validateRecipientBeforeProtection()) return
         if (!ensureLicense()) return
         imageStatus.text = "محرك زرع البصمة الجديد قيد الإعداد."
         AlertDialog.Builder(this)
@@ -998,6 +964,7 @@ class MainActivity : Activity() {
 
 
     private fun prepareOutput() {
+        if (!validateRecipientBeforeProtection()) return
         if (!ensureLicense()) return
         status.text = "محرك زرع البصمة الجديد قيد الإعداد."
         AlertDialog.Builder(this)
