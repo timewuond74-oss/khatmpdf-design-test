@@ -98,7 +98,7 @@ class SaveToPhoneActivity : Activity() {
                         val values = ContentValues().apply {
                             put(MediaStore.MediaColumns.DISPLAY_NAME, outputName)
                             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                            put(MediaStore.MediaColumns.RELATIVE_PATH, "أرشيف نظام الحماية/" + subfolder)
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, "أرشيف نظام الحماية/" + subfolder + "/")
                             put(MediaStore.MediaColumns.IS_PENDING, 1)
                         }
                         val collection = MediaStore.Files.getContentUri("external")
