@@ -10,8 +10,8 @@ package com.example.khatmpdf
 internal object ForensicPayloadV1 {
     private const val VERSION: Int = 1
     private const val ID_LENGTH = 8
-    private const val BODY_LENGTH = 7 // version + 6-byte recipient ID
-    private const val PAYLOAD_LENGTH = 9 // body + CRC-16
+    private const val BODY_LENGTH = 6 // version + 5-byte recipient ID
+    private const val PAYLOAD_LENGTH = 8 // body + CRC-16
     private const val ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     private const val ID_SPACE = 2_821_109_907_456L // 36^8
 
@@ -28,7 +28,7 @@ internal object ForensicPayloadV1 {
         val body = ByteArray(BODY_LENGTH)
         body[0] = VERSION.toByte()
         var value = idToNumber(recipientId)
-        for (i in 6 downTo 1) {
+        for (i in 5 downTo 1) {
             body[i] = (value and 0xff).toByte()
             value = value ushr 8
         }
@@ -40,10 +40,10 @@ internal object ForensicPayloadV1 {
         if (bytes.size != PAYLOAD_LENGTH) return null
         val body = bytes.copyOfRange(0, BODY_LENGTH)
         if ((body[0].toInt() and 0xff) != VERSION) return null
-        val expected = ((bytes[8].toInt() and 0xff) shl 8) or (bytes[7].toInt() and 0xff)
+        val expected = ((bytes[6].toInt() and 0xff) shl 8) or (bytes[7].toInt() and 0xff)
         if (crc16(body) != expected) return null
         var value = 0L
-        for (i in 1..6) value = (value shl 8) or (body[i].toLong() and 0xffL)
+        for (i in 1..5) value = (value shl 8) or (body[i].toLong() and 0xffL)
         if (value >= ID_SPACE) return null
         return Payload(numberToId(value))
     }

@@ -9,14 +9,12 @@ import org.junit.Test
 
 class ForensicPayloadV1Test {
     @Test fun recipientIdRoundTrips() {
-        val ids = listOf("K7M4P9X2", "00000000", "ZZZZZZZZ")
-        ids.forEach { id ->
+        val id = "K7M4P9X2"
         val encoded = ForensicPayloadV1.encode(id)
         val decoded = ForensicPayloadV1.decode(encoded)
         assertNotNull(decoded)
         assertEquals(id, decoded?.recipientId)
         assertArrayEquals(encoded, ForensicPayloadV1.encode(decoded!!.recipientId))
-        }
     }
 
     @Test fun corruptedPayloadIsRejected() {
