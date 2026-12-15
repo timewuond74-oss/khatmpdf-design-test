@@ -48,13 +48,37 @@ internal object ForensicErrorCorrection {
 
     private fun interleave(input: BooleanArray): BooleanArray {
         val output = BooleanArray(input.size)
-        for (index in input.indices) output[(index * INTERLEAVE_MULTIPLIER) % input.size] = input[index]
+        val multiplier = interleaveMultiplier(input.size)
+        for (index in input.indices) output[(index * multiplier) % input.size] = input[index]
         return output
     }
 
     private fun deinterleave(input: BooleanArray): BooleanArray {
         val output = BooleanArray(input.size)
-        for (index in input.indices) output[index] = input[(index * INTERLEAVE_MULTIPLIER) % input.size]
+        val multiplier = interleaveMultiplier(input.size)
+        for (index in input.indices) output[index] = input[(index * multiplier) % input.size]
         return output
+    }
+
+    /**
+     * The stride must be coprime with the stream length or the mapping is not
+     * a permutation. A fixed stride of five silently collided for payload
+     * lengths whose encoded bit count was divisible by five.
+     */
+    private fun interleaveMultiplier(size: Int): Int {
+        var candidate = INTERLEAVE_MULTIPLIER
+        while (greatestCommonDivisor(candidate, size) != 1) candidate++
+        return candidate
+    }
+
+    private fun greatestCommonDivisor(left: Int, right: Int): Int {
+        var a = left
+        var b = right
+        while (b != 0) {
+            val remainder = a % b
+            a = b
+            b = remainder
+        }
+        return a
     }
 }
