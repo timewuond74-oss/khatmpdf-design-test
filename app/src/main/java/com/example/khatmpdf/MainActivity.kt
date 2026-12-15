@@ -65,6 +65,8 @@ class MainActivity : Activity() {
     private lateinit var watermarkText: EditText
     private lateinit var previewImage: ImageView
     private lateinit var previewHint: TextView
+    private lateinit var selectedNameLabel: TextView
+    private lateinit var selectedImageNameLabel: TextView
     private lateinit var generateButton: Button
     private var selectedName = "document.pdf"
     private lateinit var imageSelectionStatus: TextView
@@ -220,6 +222,12 @@ class MainActivity : Activity() {
         content.addView(previewImage, LinearLayout.LayoutParams(-1, dp(300)).apply {
             bottomMargin = dp(4)
         })
+        selectedNameLabel = valueLabel("اسم الملف: لم يتم اختيار ملف").apply {
+            setTextColor(Color.rgb(27, 42, 72))
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 2
+        }
+        content.addView(selectedNameLabel)
         previewHint = valueLabel("اختر ملف PDF لعرض المعاينة").apply {
             maxLines = 2
             gravity = Gravity.CENTER_VERTICAL
@@ -409,6 +417,14 @@ class MainActivity : Activity() {
                 setPadding(0, dp(5), 0, dp(8))
                 setTextIsSelectable(true)
             })
+            recipient.phone?.takeIf { it.isNotBlank() }?.let { phone ->
+                card.addView(TextView(this@MainActivity).apply {
+                    text = "الهاتف: $phone"
+                    textSize = 14f
+                    setTextColor(Color.rgb(70, 82, 102))
+                    setPadding(0, 0, 0, dp(7))
+                })
+            }
             val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
             actions.addView(secondaryButton("تعديل الاسم").apply {
                 setOnClickListener { showRecipientEditor(recipient) }
@@ -517,11 +533,17 @@ class MainActivity : Activity() {
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
             minimumHeight = dp(220)
-            contentDescription = "معاينة الصورة بالبصمة اللونية"
+            contentDescription = "معاينة الصورة الأصلية"
         }
         content.addView(imagePreviewImage, LinearLayout.LayoutParams(-1, dp(300)).apply {
             bottomMargin = dp(4)
         })
+        selectedImageNameLabel = valueLabel("اسم الصورة: لم يتم اختيار صورة").apply {
+            setTextColor(Color.rgb(27, 42, 72))
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 2
+        }
+        content.addView(selectedImageNameLabel)
         imagePreviewHint = valueLabel("اختر صورة لعرض المعاينة")
         content.addView(imagePreviewHint)
 
@@ -702,6 +724,7 @@ class MainActivity : Activity() {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: Exception) {}
             selectedImageName = queryDisplayName(uri) ?: "image"
+            selectedImageNameLabel.text = "اسم الصورة: $selectedImageName"
             updateImageSelectionLabel(1)
             refreshImagePreview()
             return
@@ -713,6 +736,7 @@ class MainActivity : Activity() {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: Exception) {}
             selectedName = queryDisplayName(uri) ?: "document.pdf"
+            selectedNameLabel.text = "اسم الملف: $selectedName"
             status.text = "تم اختيار الملف: $selectedName"
             previewHint.text = "جارٍ إنشاء المعاينة..."
             refreshPreview()
@@ -779,7 +803,8 @@ class MainActivity : Activity() {
             .show()
     }
     private fun shareImage(uri: Uri) {
-        val name = selectedImageName.substringBeforeLast('.', selectedImageName) + "_protected_${System.currentTimeMillis()}.jpg"
+        // Preserve the source filename; only local name collisions add a numbered suffix.
+        val name = selectedImageName
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/jpeg"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -825,8 +850,9 @@ class MainActivity : Activity() {
             for (index in sources.indices) {
                 var destination: Uri? = null
                 try {
+                    val outputName = nextAvailableDisplayName(fileNames[index], mimeType)
                     val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileNames[index])
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, outputName)
                         put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                         put(MediaStore.MediaColumns.RELATIVE_PATH, "أرشيف نظام الحماية/" + if (mimeType == "application/pdf") "المستندات" else "الصور")
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -850,6 +876,28 @@ class MainActivity : Activity() {
                 }
             }
             runOnUiThread { onComplete(saved, sources.size) }
+        }
+    }
+
+    private fun nextAvailableDisplayName(requestedName: String, mimeType: String): String {
+        val dot = requestedName.lastIndexOf('.')
+        val base = if (dot > 0) requestedName.substring(0, dot) else requestedName
+        val extension = if (dot > 0) requestedName.substring(dot) else ""
+        val relativePath = "أرشيف نظام الحماية/" + if (mimeType == "application/pdf") "المستندات/" else "الصور/"
+        var candidate = requestedName
+        var index = 1
+        while (true) {
+            val cursor = contentResolver.query(
+                MediaStore.Files.getContentUri("external"),
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                arrayOf(candidate, relativePath),
+                null
+            )
+            val exists = cursor?.use { it.moveToFirst() } ?: false
+            if (!exists) return candidate
+            candidate = "$base ($index)$extension"
+            index++
         }
     }
 
@@ -932,7 +980,9 @@ class MainActivity : Activity() {
 
     private fun shareImages(uris: ArrayList<Uri>) {
         if (uris.isEmpty()) { toast("لم يتم إنشاء صور"); return }
-        val names = uris.indices.map { "KhatmPDF_image_${it + 1}.jpg" }
+        val names = uris.indices.map { index ->
+            if (index == 0) selectedImageName else queryDisplayName(uris[index]) ?: "image_${index + 1}"
+        }
         val intent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).apply {
                 type = "image/jpeg"
