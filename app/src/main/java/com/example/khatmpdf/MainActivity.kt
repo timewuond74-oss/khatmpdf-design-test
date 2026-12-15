@@ -74,6 +74,8 @@ class MainActivity : Activity() {
     private lateinit var dictionaryCodeStatus: TextView
     private var imageScreenActive = false
     private var currentScreen = "home"
+    // Immutable recipient snapshot resolved at the moment the protection button is pressed.
+    private var activeProtectionRecipient: ForensicRecipientRegistry.Recipient? = null
     private lateinit var licenseStore: LicenseStore
 
     companion object {
@@ -780,7 +782,10 @@ class MainActivity : Activity() {
 
     private fun validateRecipientBeforeProtection(): Boolean {
         val enteredName = watermarkText.text?.toString().orEmpty()
-        if (ForensicRecipientRegistry(this).findByName(enteredName) != null) return true
+        // Resolve both the registered name and its permanent ID exactly once per protection action.
+        // The next protection action resolves again, so changing the name cannot reuse a prior ID.
+        activeProtectionRecipient = ForensicRecipientRegistry(this).findByName(enteredName)
+        if (activeProtectionRecipient != null) return true
 
         AlertDialog.Builder(this)
             .setTitle("اسم المستلم غير مسجل")
