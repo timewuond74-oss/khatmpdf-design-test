@@ -3,7 +3,6 @@ package com.example.khatmpdf
 import android.graphics.Bitmap
 import java.security.MessageDigest
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -15,7 +14,6 @@ import kotlin.math.roundToInt
  */
 internal object ForensicSpatialEngine {
     private const val TILE = 256
-    private const val TILE_STEP = 128
     private const val GRID_COLUMNS = 32
     private const val GRID_ROWS = 28
     private const val CELL = 8
@@ -63,8 +61,8 @@ internal object ForensicSpatialEngine {
             val scale = 1200f / max(source.width, source.height)
             Bitmap.createScaledBitmap(
                 source,
-                max(TILE, (source.width * scale).roundToInt()),
-                max(TILE, (source.height * scale).roundToInt()),
+                (source.width * scale).roundToInt().coerceAtLeast(1),
+                (source.height * scale).roundToInt().coerceAtLeast(1),
                 true
             )
         } else source
@@ -72,8 +70,9 @@ internal object ForensicSpatialEngine {
         val pixels = IntArray(searchBitmap.width * searchBitmap.height)
         searchBitmap.getPixels(pixels, 0, searchBitmap.width, 0, 0, searchBitmap.width, searchBitmap.height)
         try {
-            val sizes = listOf(256, 205, 307)
-            val step = 16
+            val sizes = listOf(256, 224, 288, 205, 307)
+            // Finer candidate spacing reduces alignment misses in screenshot crops.
+            val step = if (max(searchBitmap.width, searchBitmap.height) <= 640) 8 else 8
             for (tileSize in sizes) {
                 if (tileSize > searchBitmap.width || tileSize > searchBitmap.height) continue
                 val maxX = searchBitmap.width - tileSize
