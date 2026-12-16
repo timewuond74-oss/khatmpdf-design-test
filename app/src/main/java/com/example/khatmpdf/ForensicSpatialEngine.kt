@@ -20,7 +20,7 @@ internal object ForensicSpatialEngine {
     private const val GRID_ROWS = 28
     private const val CELL = 8
     private const val PATCH = 4
-    private const val AMPLITUDE = 4
+    private const val AMPLITUDE = 5
 
     data class ScanResult(
         val recipientId: String,
@@ -59,8 +59,8 @@ internal object ForensicSpatialEngine {
     fun extract(source: Bitmap): ScanResult? {
         if (source.width < TILE || source.height < TILE) return null
         // A bounded working copy keeps the search practical on phones with modest RAM.
-        val searchBitmap = if (max(source.width, source.height) > 1800) {
-            val scale = 1800f / max(source.width, source.height)
+        val searchBitmap = if (max(source.width, source.height) > 1200) {
+            val scale = 1200f / max(source.width, source.height)
             Bitmap.createScaledBitmap(
                 source,
                 max(TILE, (source.width * scale).roundToInt()),
@@ -70,8 +70,8 @@ internal object ForensicSpatialEngine {
         } else source
         val owned = searchBitmap !== source
         try {
-            val sizes = listOf(218, 238, 256, 276, 294)
-            val step = 32
+            val sizes = listOf(205, 256, 307)
+            val step = 16
             for (tileSize in sizes) {
                 if (tileSize > searchBitmap.width || tileSize > searchBitmap.height) continue
                 val maxX = searchBitmap.width - tileSize
@@ -148,24 +148,16 @@ internal object ForensicSpatialEngine {
         for (bitIndex in received.indices) {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
-            val quadrant = bestQuadrant(bitmap, left, top, cellX, cellY, scale)
-            val startX = left + ((cellX + (quadrant % 2) * PATCH) * scale).roundToInt()
-            val startY = top + ((cellY + (quadrant / 2) * PATCH) * scale).roundToInt()
-            val samples = IntArray(PATCH * PATCH)
-            for (sample in samples.indices) {
-                val px = (startX + ((sample % PATCH + 0.5f) * scale).roundToInt())
-                    .coerceIn(0, bitmap.width - 1)
-                val py = (startY + ((sample / PATCH + 0.5f) * scale).roundToInt())
-                    .coerceIn(0, bitmap.height - 1)
-                samples[sample] = luminance(bitmap.getPixel(px, py))
+            var strongestCorrelation = 0.0
+            for (quadrant in 0..3) {
+                val correlation = quadrantCorrelation(
+                    bitmap, left, top, cellX, cellY, scale, quadrant, bitIndex
+                )
+                if (kotlin.math.abs(correlation) > kotlin.math.abs(strongestCorrelation)) {
+                    strongestCorrelation = correlation
+                }
             }
-            val mean = samples.average()
-            var correlation = 0.0
-            val pattern = pattern(bitIndex)
-            for (sample in samples.indices) {
-                correlation += (samples[sample] - mean) * pattern[sample]
-            }
-            received[bitIndex] = correlation >= 0.0
+            received[bitIndex] = strongestCorrelation >= 0.0
         }
         val decoded = ForensicErrorCorrection.decode(received, 16) ?: return null
         val envelope = decoded.payload
@@ -176,6 +168,33 @@ internal object ForensicSpatialEngine {
         val confidence = 1.0 - decoded.weakBits.toDouble() / received.size
         if (confidence < 0.62) return null
         return ScanResult(id, confidence, decoded.correctedCopies, decoded.weakBits)
+    }
+
+    private fun quadrantCorrelation(
+        bitmap: Bitmap,
+        left: Int,
+        top: Int,
+        cellX: Int,
+        cellY: Int,
+        scale: Float,
+        quadrant: Int,
+        bitIndex: Int
+    ): Double {
+        val values = IntArray(PATCH * PATCH)
+        val originX = cellX + (quadrant % 2) * PATCH
+        val originY = cellY + (quadrant / 2) * PATCH
+        for (sample in values.indices) {
+            val localX = originX + sample % PATCH
+            val localY = originY + sample / PATCH
+            val x = (left + (localX * scale).roundToInt()).coerceIn(0, bitmap.width - 1)
+            val y = (top + (localY * scale).roundToInt()).coerceIn(0, bitmap.height - 1)
+            values[sample] = luminance(bitmap.getPixel(x, y))
+        }
+        val mean = values.average()
+        val signs = pattern(bitIndex)
+        var correlation = 0.0
+        for (index in values.indices) correlation += (values[index] - mean) * signs[index]
+        return correlation
     }
 
     private fun bestQuadrant(
