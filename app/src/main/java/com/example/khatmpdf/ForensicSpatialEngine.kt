@@ -293,9 +293,9 @@ internal object ForensicSpatialEngine {
             val sign = if (coded[bitIndex]) 1 else -1
             val pattern = pattern(bitIndex)
             // Four spatial sub-patches carry the same bit; majority voting absorbs local damage.
-            // Two diagonally separated replicas retain majority decoding while
-            // reducing the modified area from 87.5% to 43.75% of each tile.
-            for (quadrant in intArrayOf(0, 3)) {
+            // Keep all four redundant sub-patches: the decoder's vote and
+            // early-rejection thresholds are calibrated for four observations.
+            for (quadrant in 0..3) {
                 val patchX = cellX + (quadrant % 2) * PATCH
                 val patchY = cellY + (quadrant / 2) * PATCH
                 for (sample in 0 until PATCH * PATCH) {
