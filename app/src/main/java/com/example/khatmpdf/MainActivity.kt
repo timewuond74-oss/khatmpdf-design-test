@@ -1259,12 +1259,13 @@ class MainActivity : Activity() {
                         page.close()
                     }
                 }
-                outputFile = File(cacheDir, "protected_${System.currentTimeMillis()}.pdf")
-                FileOutputStream(outputFile).use { document.writeTo(it) }
+                val generatedFile = File(cacheDir, "protected_${System.currentTimeMillis()}.pdf")
+                outputFile = generatedFile
+                FileOutputStream(generatedFile).use { document.writeTo(it) }
                 document.close()
 
                 // Reopen the flattened output and verify every page at the same 300-DPI raster scale.
-                val verifyPfd = ParcelFileDescriptor.open(outputFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                val verifyPfd = ParcelFileDescriptor.open(generatedFile, ParcelFileDescriptor.MODE_READ_ONLY)
                 val verifyRenderer = PdfRenderer(verifyPfd)
                 try {
                     if (verifyRenderer.pageCount != renderer.pageCount) {
@@ -1287,7 +1288,7 @@ class MainActivity : Activity() {
                     verifyPfd.close()
                 }
                 val resultUri = FileProvider.getUriForFile(
-                    this, "$packageName.fileprovider", outputFile
+                    this, "$packageName.fileprovider", generatedFile
                 )
                 runOnUiThread {
                     generateButton.isEnabled = true
