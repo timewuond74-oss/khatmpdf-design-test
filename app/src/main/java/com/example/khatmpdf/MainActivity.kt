@@ -923,7 +923,7 @@ class MainActivity : Activity() {
                                 val bitmap = renderForensicPage(page, 2400)
                                 try {
                                     pagesChecked++
-                                    updateProcessing(pageBase + 2, "تحليل البصمة في الصفحة ${index + 1}...")
+                                    updateProcessing(pageBase, "تحليل البصمة في الصفحة ${index + 1}...")
                                     found = ForensicSpatialEngine.extract(bitmap) { percent ->
                                         updateProcessing(
                                             pageBase + (percent * pageSpan / 100),
@@ -961,10 +961,10 @@ class MainActivity : Activity() {
                 val message = when {
                     result != null -> {
                         val recipient = ForensicRecipientRegistry(this).findById(result.recipientId)
-                        "تم العثور على بصمة مؤكدة.\\nالمعرف: ${result.recipientId}\\nالمستلم: ${recipient?.name ?: "غير موجود في السجل المحلي"}\\nالهاتف: ${recipient?.phone?.takeIf { it.isNotBlank() } ?: "غير مسجل"}\\nالثقة: ${(result.confidence * 100).toInt()}%\\nالنسخ المصححة: ${result.correctedCopies}\\nالصفحات/الصور المفحوصة: $checked"
+                        "تم العثور على بصمة مؤكدة.\nالمعرف: ${result.recipientId}\nالمستلم: ${recipient?.name ?: "غير موجود في السجل المحلي"}\nالهاتف: ${recipient?.phone?.takeIf { it.isNotBlank() } ?: "غير مسجل"}\nالثقة: ${(result.confidence * 100).toInt()}%\nالنسخ المصححة: ${result.correctedCopies}\nالصفحات/الصور المفحوصة: $checked"
                     }
                     errorText != null -> "تعذر إكمال الفحص: $errorText"
-                    else -> "لم يتم العثور على تطابق موثوق.\\nعدد الصفحات/الصور المفحوصة: $checked\\nقد تكون مساحة القص أصغر من الحد المطلوب أو تعرضت الإشارة لتغيير شديد."
+                    else -> "لم يتم العثور على تطابق موثوق.\nعدد الصفحات/الصور المفحوصة: $checked\nقد تكون مساحة القص أصغر من الحد المطلوب أو تعرضت الإشارة لتغيير شديد."
                 }
                 AlertDialog.Builder(this)
                     .setTitle(if (result != null) "تم التعرف على البصمة" else "نتيجة الفحص")
