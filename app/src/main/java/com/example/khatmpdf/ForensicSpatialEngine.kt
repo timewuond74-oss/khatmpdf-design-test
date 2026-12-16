@@ -120,9 +120,41 @@ internal object ForensicSpatialEngine {
                 (expectedTile * 0.8f).roundToInt(),
                 (expectedTile * 1.2f).roundToInt()
             ).filter { it >= 64 }.distinct()
-            // Smaller tiles need denser alignment sampling because each pixel matters more.
-            val step = if (max(searchBitmap.width, searchBitmap.height) <= 640) 2 else max(1, expectedTile / 32)
             val validSizes = sizes.filter { it <= searchBitmap.width && it <= searchBitmap.height }
+
+            // PDF pages and resized protected images preserve the planting grid:
+            // each embedded 256px tile scales to a predictable tileSize. Probe those
+            // grid-aligned origins first instead of immediately scanning every offset.
+            val alignedRowCount = validSizes.sumOf { tileSize ->
+                ((searchBitmap.height - tileSize) / tileSize) + 1
+            }.coerceAtLeast(1)
+            var alignedRowsDone = 0
+            for (tileSize in validSizes) {
+                val alignedMaxX = searchBitmap.width - tileSize
+                val alignedMaxY = searchBitmap.height - tileSize
+                var alignedY = 0
+                while (alignedY <= alignedMaxY) {
+                    var alignedX = 0
+                    while (alignedX <= alignedMaxX) {
+                        val result = scanTile(
+                            pixels, searchBitmap.width, searchBitmap.height,
+                            alignedX, alignedY, tileSize
+                        )
+                        if (result != null) {
+                            onProgress?.invoke(100)
+                            return result
+                        }
+                        alignedX += tileSize
+                    }
+                    alignedRowsDone++
+                    onProgress?.invoke((alignedRowsDone * 15 / alignedRowCount).coerceIn(0, 15))
+                    alignedY += tileSize
+                }
+            }
+
+            // Cropped screenshots may have arbitrary offsets, so retain the dense
+            // fallback scan. It runs only after the cheap planting-grid probes fail.
+            val step = if (max(searchBitmap.width, searchBitmap.height) <= 640) 2 else max(1, expectedTile / 32)
             val totalRows = validSizes.sumOf { tileSize ->
                 ((searchBitmap.height - tileSize) / step) + 1
             }.coerceAtLeast(1)
@@ -142,7 +174,7 @@ internal object ForensicSpatialEngine {
                         x += step
                     }
                     completedRows++
-                    onProgress?.invoke((completedRows * 100 / totalRows).coerceIn(0, 100))
+                    onProgress?.invoke((15 + completedRows * 85 / totalRows).coerceIn(15, 100))
                     if (x - step != maxX && maxY - y < step) {
                         // The final edge-aligned candidate is checked below.
                     }
