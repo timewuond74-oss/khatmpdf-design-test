@@ -197,6 +197,7 @@ internal object ForensicSpatialEngine {
     ): ScanResult? {
         val scale = tileSize.toFloat() / TILE
         val received = BooleanArray(GRID_COLUMNS * GRID_ROWS)
+        var coherentBits = 0
         for (bitIndex in received.indices) {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
@@ -209,6 +210,13 @@ internal object ForensicSpatialEngine {
                 if (correlation >= 0.0) positiveVotes++
             }
             received[bitIndex] = positiveVotes >= 2
+            // Reject almost all random windows cheaply before running the full
+            // error-correction and checksum pipeline. A real tile repeats each
+            // bit's spatial polarity across its four sub-patches.
+            if (bitIndex < 64 && (positiveVotes <= 1 || positiveVotes >= 3)) {
+                coherentBits++
+            }
+            if (bitIndex == 63 && coherentBits < 48) return null
         }
         val decoded = ForensicErrorCorrection.decode(received, 16) ?: return null
         val envelope = decoded.payload
