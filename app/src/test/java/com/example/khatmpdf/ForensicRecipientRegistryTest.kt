@@ -57,6 +57,19 @@ class ForensicRecipientRegistryTest {
     }
 
     @Test
+    fun backupRestorePreservesPermanentIdAndPhone() {
+        val recipient = registry.addRecipient("مستلم النسخة")
+        registry.updateRecipientPhone(recipient.id, "+967700000000")
+        val backup = registry.exportBackupJson()
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("forensic_recipient_registry_v2", 0).edit().clear().commit()
+        val restored = ForensicRecipientRegistry(RuntimeEnvironment.getApplication())
+        assertEquals(1, restored.restoreBackupJson(backup))
+        assertEquals(recipient.id, restored.findByName("مستلم النسخة")?.id)
+        assertEquals("+967700000000", restored.findById(recipient.id)?.phone)
+    }
+
+    @Test
     fun duplicateNamesAreRejectedIgnoringCaseAndWhitespace() {
         registry.addRecipient("Recipient One")
         val rejected = runCatching { registry.addRecipient("  recipient   one ") }.isFailure
