@@ -80,8 +80,11 @@ internal object ForensicSpatialEngine {
         return null
     }
 
-    fun extract(source: Bitmap): ScanResult? {
-        if (source.width < 64 || source.height < 64) return null
+    fun extract(source: Bitmap, onProgress: ((Int) -> Unit)? = null): ScanResult? {
+        if (source.width < 64 || source.height < 64) {
+            onProgress?.invoke(100)
+            return null
+        }
         // A bounded working copy keeps the search practical on phones with modest RAM.
         val searchBitmap = if (max(source.width, source.height) > 1200) {
             val largest = max(source.width, source.height).toFloat()
@@ -112,8 +115,12 @@ internal object ForensicSpatialEngine {
             ).filter { it >= 64 }.distinct()
             // Smaller tiles need denser alignment sampling because each pixel matters more.
             val step = if (max(searchBitmap.width, searchBitmap.height) <= 640) 2 else max(1, expectedTile / 32)
-            for (tileSize in sizes) {
-                if (tileSize > searchBitmap.width || tileSize > searchBitmap.height) continue
+            val validSizes = sizes.filter { it <= searchBitmap.width && it <= searchBitmap.height }
+            val totalRows = validSizes.sumOf { tileSize ->
+                ((searchBitmap.height - tileSize) / step) + 1
+            }.coerceAtLeast(1)
+            var completedRows = 0
+            for (tileSize in validSizes) {
                 val maxX = searchBitmap.width - tileSize
                 val maxY = searchBitmap.height - tileSize
                 var y = 0
@@ -121,9 +128,14 @@ internal object ForensicSpatialEngine {
                     var x = 0
                     while (x <= maxX) {
                         val result = scanTile(pixels, searchBitmap.width, searchBitmap.height, x, y, tileSize)
-                        if (result != null) return result
+                        if (result != null) {
+                            onProgress?.invoke(100)
+                            return result
+                        }
                         x += step
                     }
+                    completedRows++
+                    onProgress?.invoke((completedRows * 100 / totalRows).coerceIn(0, 100))
                     if (x - step != maxX && maxY - y < step) {
                         // The final edge-aligned candidate is checked below.
                     }
@@ -142,6 +154,7 @@ internal object ForensicSpatialEngine {
                     }
                 }
             }
+            onProgress?.invoke(100)
             return null
         } finally {
             if (owned) searchBitmap.recycle()
