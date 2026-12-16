@@ -1416,11 +1416,7 @@ class MainActivity : Activity() {
                             }
                             original.getPixels(beforePixels, 0, marked.width, 0, y, marked.width, 1)
                             marked.getPixels(afterPixels, 0, marked.width, 0, y, marked.width, 1)
-                            for (x in 0 until marked.width) {
-                                val before = beforePixels[x]
-                                val after = afterPixels[x]
-                                overlayPixels[x] = if (before != after) after or (0xFF shl 24) else Color.TRANSPARENT
-                            }
+                            PdfDeltaOverlay.encodeRow(beforePixels, afterPixels, overlayPixels)
                             overlay.setPixels(overlayPixels, 0, marked.width, 0, y, marked.width, 1)
                         }
                         val pngBytes = ByteArrayOutputStream().use { stream ->
