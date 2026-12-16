@@ -42,7 +42,7 @@ internal object ForensicSpatialEngine {
         val coded = ForensicErrorCorrection.encode(envelope)
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
             ?: throw IllegalStateException("تعذر إنشاء نسخة عمل للصورة")
-        val positions = tilePositions(output.width, output.height)
+        val positions = tilePositions(output)
         if (positions.isEmpty()) {
             output.recycle()
             throw IllegalStateException("لا توجد مساحة كافية لزرع العلامة")
@@ -110,18 +110,42 @@ internal object ForensicSpatialEngine {
         }
     }
 
-    private fun tilePositions(width: Int, height: Int): List<Pair<Int, Int>> {
-        // Non-overlapping cells prevent adjacent copies from cancelling one another.
-        return buildList {
+    private fun tilePositions(bitmap: Bitmap): List<Pair<Int, Int>> {
+        // Rank complete spatial tiles by image texture; flat tiles are avoided when textured
+        // alternatives exist. Non-overlapping cells prevent adjacent copies from cancelling.
+        val candidates = buildList {
             var y = 0
-            while (y + TILE <= height) {
+            while (y + TILE <= bitmap.height) {
                 var x = 0
-                while (x + TILE <= width) {
+                while (x + TILE <= bitmap.width) {
                     add(x to y)
                     x += TILE
                 }
                 y += TILE
             }
+        }
+        if (candidates.isEmpty()) return emptyList()
+        val scored = candidates.map { (x, y) ->
+            val samples = IntArray(16 * 16)
+            var index = 0
+            for (sampleY in 0 until 16) {
+                for (sampleX in 0 until 16) {
+                    samples[index++] = luminance(bitmap.getPixel(x + sampleX * 16, y + sampleY * 16))
+                }
+            }
+            val mean = samples.average()
+            val variance = samples.sumOf { value ->
+                val delta = value - mean
+                delta * delta
+            } / samples.size
+            Triple(x, y, variance)
+        }
+        val maximum = scored.maxOf { it.third }
+        val threshold = max(1.0, maximum * 0.02)
+        val selected = scored.filter { it.third >= threshold }.map { it.first to it.second }
+        return selected.ifEmpty {
+            val best = scored.maxByOrNull { it.third }!!
+            listOf(best.first to best.second)
         }
     }
 
