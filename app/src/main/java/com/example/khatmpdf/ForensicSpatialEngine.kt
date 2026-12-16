@@ -1,0 +1,228 @@
+package com.example.khatmpdf
+
+import android.graphics.Bitmap
+import java.security.MessageDigest
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Spatial, content-adaptive forensic mark.
+ *
+ * The 128-bit transport envelope is the existing 8-byte recipient-ID+CRC frame
+ * followed by an 8-byte SHA-256 check extension. The recipient identifier itself
+ * remains the registry's existing eight-character Base36 value.
+ */
+internal object ForensicSpatialEngine {
+    private const val TILE = 256
+    private const val TILE_STEP = 128
+    private const val GRID_COLUMNS = 32
+    private const val GRID_ROWS = 28
+    private const val CELL = 8
+    private const val PATCH = 4
+    private const val AMPLITUDE = 4
+
+    data class ScanResult(
+        val recipientId: String,
+        val confidence: Double,
+        val correctedCopies: Int,
+        val weakBits: Int
+    )
+
+    fun embed(source: Bitmap, recipientId: String): Bitmap {
+        require(ForensicRecipientIdCodec.isValidRecipientId(recipientId)) {
+            "معرف المستلم غير صالح"
+        }
+        require(source.width >= TILE && source.height >= TILE) {
+            "أبعاد الصورة صغيرة جداً لزرع العلامة المكانية (الحد الأدنى 256×256)"
+        }
+        val frame = ForensicRecipientIdCodec.encode(recipientId)
+        val envelope = frame + sha256(frame).copyOfRange(0, 8)
+        check(envelope.size == 16)
+        val coded = ForensicErrorCorrection.encode(envelope)
+        val output = source.copy(Bitmap.Config.ARGB_8888, true)
+            ?: throw IllegalStateException("تعذر إنشاء نسخة عمل للصورة")
+        val positions = tilePositions(output.width, output.height)
+        if (positions.isEmpty()) {
+            output.recycle()
+            throw IllegalStateException("لا توجد مساحة كافية لزرع العلامة")
+        }
+        try {
+            positions.forEach { (left, top) -> embedTile(output, left, top, coded) }
+            return output
+        } catch (error: Exception) {
+            output.recycle()
+            throw error
+        }
+    }
+
+    fun extract(source: Bitmap): ScanResult? {
+        if (source.width < TILE || source.height < TILE) return null
+        // A bounded working copy keeps the search practical on phones with modest RAM.
+        val searchBitmap = if (max(source.width, source.height) > 1800) {
+            val scale = 1800f / max(source.width, source.height)
+            Bitmap.createScaledBitmap(
+                source,
+                max(TILE, (source.width * scale).roundToInt()),
+                max(TILE, (source.height * scale).roundToInt()),
+                true
+            )
+        } else source
+        val owned = searchBitmap !== source
+        try {
+            val sizes = listOf(218, 238, 256, 276, 294)
+            val step = 32
+            for (tileSize in sizes) {
+                if (tileSize > searchBitmap.width || tileSize > searchBitmap.height) continue
+                val maxX = searchBitmap.width - tileSize
+                val maxY = searchBitmap.height - tileSize
+                var y = 0
+                while (y <= maxY) {
+                    var x = 0
+                    while (x <= maxX) {
+                        val result = scanTile(searchBitmap, x, y, tileSize)
+                        if (result != null) return result
+                        x += step
+                    }
+                    if (x - step != maxX && maxY - y < step) {
+                        // The final edge-aligned candidate is checked below.
+                    }
+                    y += step
+                }
+                if (maxX % step != 0 || maxY % step != 0) {
+                    val edgeXs = listOf(maxX)
+                    val edgeYs = listOf(maxY)
+                    for (ey in (0..maxY step step).plus(edgeYs).distinct()) {
+                        for (ex in (0..maxX step step).plus(edgeXs).distinct()) {
+                            if (ex == maxX || ey == maxY) {
+                                val result = scanTile(searchBitmap, ex, ey, tileSize)
+                                if (result != null) return result
+                            }
+                        }
+                    }
+                }
+            }
+            return null
+        } finally {
+            if (owned) searchBitmap.recycle()
+        }
+    }
+
+    private fun tilePositions(width: Int, height: Int): List<Pair<Int, Int>> {
+        val xs = (0..(width - TILE) step TILE_STEP).toMutableSet()
+        val ys = (0..(height - TILE) step TILE_STEP).toMutableSet()
+        xs.add(width - TILE)
+        ys.add(height - TILE)
+        return buildList {
+            ys.forEach { y -> xs.forEach { x -> add(x to y) } }
+        }
+    }
+
+    private fun embedTile(bitmap: Bitmap, left: Int, top: Int, coded: BooleanArray) {
+        for (bitIndex in coded.indices) {
+            val cellX = (bitIndex % GRID_COLUMNS) * CELL
+            val cellY = (bitIndex / GRID_COLUMNS) * CELL
+            val quadrant = bestQuadrant(bitmap, left, top, cellX, cellY, 1f)
+            val patchX = left + cellX + (quadrant % 2) * PATCH
+            val patchY = top + cellY + (quadrant / 2) * PATCH
+            val sign = if (coded[bitIndex]) 1 else -1
+            val pattern = pattern(bitIndex)
+            for (sample in 0 until PATCH * PATCH) {
+                val x = patchX + sample % PATCH
+                val y = patchY + sample / PATCH
+                val old = bitmap.getPixel(x, y)
+                val delta = sign * pattern[sample] * AMPLITUDE
+                val red = (android.graphics.Color.red(old) + delta).coerceIn(0, 255)
+                val green = (android.graphics.Color.green(old) + delta).coerceIn(0, 255)
+                val blue = (android.graphics.Color.blue(old) + delta).coerceIn(0, 255)
+                bitmap.setPixel(x, y, android.graphics.Color.argb(
+                    android.graphics.Color.alpha(old), red, green, blue
+                ))
+            }
+        }
+    }
+
+    private fun scanTile(bitmap: Bitmap, left: Int, top: Int, tileSize: Int): ScanResult? {
+        val scale = tileSize.toFloat() / TILE
+        val received = BooleanArray(GRID_COLUMNS * GRID_ROWS)
+        for (bitIndex in received.indices) {
+            val cellX = (bitIndex % GRID_COLUMNS) * CELL
+            val cellY = (bitIndex / GRID_COLUMNS) * CELL
+            val quadrant = bestQuadrant(bitmap, left, top, cellX, cellY, scale)
+            val startX = left + ((cellX + (quadrant % 2) * PATCH) * scale).roundToInt()
+            val startY = top + ((cellY + (quadrant / 2) * PATCH) * scale).roundToInt()
+            val samples = IntArray(PATCH * PATCH)
+            for (sample in samples.indices) {
+                val px = (startX + ((sample % PATCH + 0.5f) * scale).roundToInt())
+                    .coerceIn(0, bitmap.width - 1)
+                val py = (startY + ((sample / PATCH + 0.5f) * scale).roundToInt())
+                    .coerceIn(0, bitmap.height - 1)
+                samples[sample] = luminance(bitmap.getPixel(px, py))
+            }
+            val mean = samples.average()
+            var correlation = 0.0
+            val pattern = pattern(bitIndex)
+            for (sample in samples.indices) {
+                correlation += (samples[sample] - mean) * pattern[sample]
+            }
+            received[bitIndex] = correlation >= 0.0
+        }
+        val decoded = ForensicErrorCorrection.decode(received, 16) ?: return null
+        val envelope = decoded.payload
+        val frame = envelope.copyOfRange(0, 8)
+        val expectedExtension = sha256(frame).copyOfRange(0, 8)
+        if (!MessageDigest.isEqual(expectedExtension, envelope.copyOfRange(8, 16))) return null
+        val id = ForensicRecipientIdCodec.decode(frame)?.recipientId ?: return null
+        val confidence = 1.0 - decoded.weakBits.toDouble() / received.size
+        if (confidence < 0.62) return null
+        return ScanResult(id, confidence, decoded.correctedCopies, decoded.weakBits)
+    }
+
+    private fun bestQuadrant(
+        bitmap: Bitmap,
+        left: Int,
+        top: Int,
+        cellX: Int,
+        cellY: Int,
+        scale: Float
+    ): Int {
+        var best = 0
+        var bestVariance = Double.NEGATIVE_INFINITY
+        for (quadrant in 0..3) {
+            val values = IntArray(PATCH * PATCH)
+            for (sample in values.indices) {
+                val localX = cellX + (quadrant % 2) * PATCH + sample % PATCH
+                val localY = cellY + (quadrant / 2) * PATCH + sample / PATCH
+                val x = (left + (localX * scale).roundToInt()).coerceIn(0, bitmap.width - 1)
+                val y = (top + (localY * scale).roundToInt()).coerceIn(0, bitmap.height - 1)
+                values[sample] = luminance(bitmap.getPixel(x, y))
+            }
+            val mean = values.average()
+            val variance = values.sumOf { value ->
+                val delta = value - mean
+                delta * delta
+            }
+            if (variance > bestVariance) {
+                bestVariance = variance
+                best = quadrant
+            }
+        }
+        return best
+    }
+
+    private fun pattern(bitIndex: Int): IntArray {
+        var state = bitIndex * -1640531527 + 0x13579BDF
+        return IntArray(PATCH * PATCH) {
+            state = state * 1664525 + 1013904223
+            if (state < 0) -1 else 1
+        }
+    }
+
+    private fun luminance(pixel: Int): Int =
+        (android.graphics.Color.red(pixel) * 299 +
+            android.graphics.Color.green(pixel) * 587 +
+            android.graphics.Color.blue(pixel) * 114) / 1000
+
+    private fun sha256(bytes: ByteArray): ByteArray =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+}
