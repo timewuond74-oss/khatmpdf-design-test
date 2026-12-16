@@ -63,6 +63,22 @@ class ForensicSpatialEngineTest {
     }
 
     @Test
+    fun scaledGridAlignedTileIsCheckedBeforeArbitraryOffsetFallback() {
+        val source = texturedBitmap(256, 256)
+        val marked = ForensicSpatialEngine.embed(source, "H7J8K9L2")
+        val resized = Bitmap.createScaledBitmap(marked, 307, 307, true)
+        try {
+            val result = ForensicSpatialEngine.extract(resized)
+            assertNotNull(result)
+            assertEquals("H7J8K9L2", result!!.recipientId)
+        } finally {
+            resized.recycle()
+            marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
     fun anIntactCroppedSpatialCellRemainsReadable() {
         val source = texturedBitmap(512, 512)
         val marked = ForensicSpatialEngine.embed(source, "A1B2C3D4")
