@@ -46,6 +46,24 @@ class ForensicSpatialEngineTest {
     }
 
     @Test
+    fun findsTileWhenScreenshotCropHasAnUnalignedOffset() {
+        val source = texturedBitmap(512, 512)
+        val marked = ForensicSpatialEngine.embed(source, "C3D4E5F6")
+        // The lower-right tile begins at (256,256); this crop places it at (62,62),
+        // deliberately off the old 16px scan grid while retaining the full tile.
+        val crop = Bitmap.createBitmap(marked, 194, 194, 318, 318)
+        try {
+            val result = ForensicSpatialEngine.extract(crop)
+            assertNotNull(result)
+            assertEquals("C3D4E5F6", result!!.recipientId)
+        } finally {
+            crop.recycle()
+            marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
     fun resizedSpatialCellAtOnePointTwoScaleIsReadable() {
         val source = texturedBitmap(256, 256)
         val marked = ForensicSpatialEngine.embed(source, "ZZZZZZZZ")
