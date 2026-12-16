@@ -73,7 +73,7 @@ internal class ForensicRecipientRegistry(context: Context) {
             })
         }
         val retired = JSONArray()
-        readRetiredIds().sorted().forEach(retired::put)
+        readRetiredIds().sorted().forEach { retired.put(it) }
         return JSONObject().apply {
             put("schema", BACKUP_SCHEMA)
             put("recipients", records)
@@ -149,7 +149,7 @@ internal class ForensicRecipientRegistry(context: Context) {
             })
         }
         val retiredJson = JSONArray()
-        retired.sorted().forEach(retiredJson::put)
+        retired.sorted().forEach { retiredJson.put(it) }
         check(prefs.edit().putString(KEY_RECORDS, json.toString()).putString(KEY_RETIRED, retiredJson.toString()).commit()) {
             "تعذر حفظ سجل المستلمين محلياً"
         }

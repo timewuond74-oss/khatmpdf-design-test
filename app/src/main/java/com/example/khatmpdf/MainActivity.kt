@@ -832,7 +832,10 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != Activity.RESULT_OK || data == null) return
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            if (requestCode == EXPORT_RECIPIENT_BACKUP) pendingRecipientBackup = null
+            return
+        }
         if (requestCode == EXPORT_RECIPIENT_BACKUP && data.data != null) {
             val bytes = pendingRecipientBackup
             pendingRecipientBackup = null
@@ -1422,7 +1425,7 @@ class MainActivity : Activity() {
                         try {
                             val bitmap = renderForensicPage(page, 2000)
                             try {
-                                val extracted = ForensicSpatialEngine.extract(bitmap)
+                                val extracted = ForensicSpatialEngine.extractAligned(bitmap) ?: ForensicSpatialEngine.extract(bitmap)
                                 if (extracted?.recipientId != recipientId) {
                                     throw IllegalStateException("فشل التحقق من البصمة في الصفحة ${index + 1}")
                                 }
@@ -1530,6 +1533,8 @@ class MainActivity : Activity() {
         imagePreviewRequest.incrementAndGet()
         executor.shutdown()
         previewExecutor.shutdownNow()
+        processingDialog?.dismiss()
+        processingDialog = null
         super.onDestroy()
     }
 }
