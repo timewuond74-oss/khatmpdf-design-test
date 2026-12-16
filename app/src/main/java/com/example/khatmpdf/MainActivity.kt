@@ -1386,6 +1386,15 @@ class MainActivity : Activity() {
                         val afterPixels = IntArray(marked.width)
                         val overlayPixels = IntArray(marked.width)
                         for (y in 0 until marked.height) {
+                            if (y % 64 == 0) {
+                                val pageStart = 8 + (index * 52 / pdfRenderer.pageCount)
+                                val pageEnd = 8 + ((index + 1) * 52 / pdfRenderer.pageCount)
+                                val rowProgress = y * (pageEnd - pageStart) / marked.height
+                                updateProcessing(
+                                    pageStart + rowProgress,
+                                    "إعداد طبقة البصمة للصفحة ${index + 1} من ${pdfRenderer.pageCount}..."
+                                )
+                            }
                             original.getPixels(beforePixels, 0, marked.width, 0, y, marked.width, 1)
                             marked.getPixels(afterPixels, 0, marked.width, 0, y, marked.width, 1)
                             for (x in 0 until marked.width) {
