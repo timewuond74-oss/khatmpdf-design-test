@@ -46,11 +46,14 @@ internal object ForensicSpatialEngine {
             throw IllegalStateException("لا توجد مساحة كافية لزرع العلامة")
         }
         try {
-            // Read/write pixels in bulk instead of crossing the Bitmap API for every sample.
-            val pixels = IntArray(output.width * output.height)
-            output.getPixels(pixels, 0, output.width, 0, 0, output.width, output.height)
-            positions.forEach { (left, top) -> embedTile(pixels, output.width, left, top, coded) }
-            output.setPixels(pixels, 0, output.width, 0, 0, output.width, output.height)
+            // Process one 256px tile at a time: fewer Bitmap API calls without a
+            // full-image pixel buffer that could exhaust memory on lower-end phones.
+            positions.forEach { (left, top) ->
+                val tilePixels = IntArray(TILE * TILE)
+                output.getPixels(tilePixels, 0, TILE, left, top, TILE, TILE)
+                embedTile(tilePixels, coded)
+                output.setPixels(tilePixels, 0, TILE, left, top, TILE, TILE)
+            }
             return output
         } catch (error: Exception) {
             output.recycle()
@@ -165,7 +168,7 @@ internal object ForensicSpatialEngine {
         }
     }
 
-    private fun embedTile(pixels: IntArray, bitmapWidth: Int, left: Int, top: Int, coded: BooleanArray) {
+    private fun embedTile(pixels: IntArray, coded: BooleanArray) {
         for (bitIndex in coded.indices) {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
@@ -173,12 +176,12 @@ internal object ForensicSpatialEngine {
             val pattern = pattern(bitIndex)
             // Four spatial sub-patches carry the same bit; majority voting absorbs local damage.
             for (quadrant in 0..3) {
-                val patchX = left + cellX + (quadrant % 2) * PATCH
-                val patchY = top + cellY + (quadrant / 2) * PATCH
+                val patchX = cellX + (quadrant % 2) * PATCH
+                val patchY = cellY + (quadrant / 2) * PATCH
                 for (sample in 0 until PATCH * PATCH) {
                     val x = patchX + sample % PATCH
                     val y = patchY + sample / PATCH
-                    val pixelIndex = y * bitmapWidth + x
+                    val pixelIndex = y * TILE + x
                     val old = pixels[pixelIndex]
                     val delta = sign * pattern[sample] * AMPLITUDE
                     val red = (android.graphics.Color.red(old) + delta).coerceIn(0, 255)
