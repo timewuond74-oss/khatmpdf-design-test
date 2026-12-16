@@ -1236,7 +1236,7 @@ class MainActivity : Activity() {
             var outputFile: File? = null
             var pdfDocument: PDDocument? = null
             try {
-                val sourceFile = File(cacheDir, "source_\${System.currentTimeMillis()}.pdf")
+                val sourceFile = File(cacheDir, "source_${System.currentTimeMillis()}.pdf")
                 sourceCopy = sourceFile
                 contentResolver.openInputStream(sourceUri)?.use { input ->
                     FileOutputStream(sourceFile).use { output -> input.copyTo(output) }
@@ -1260,7 +1260,7 @@ class MainActivity : Activity() {
                     val rotation = ((pdfPage.rotation % 360) + 360) % 360
                     if (rotation != 0) {
                         throw IllegalStateException(
-                            "الصفحة \${index + 1} مدوّرة بزاوية \${rotation}°. أوقفنا الحماية لتجنب وضع البصمة في موضع خاطئ."
+                            "الصفحة ${index + 1} مدوّرة بزاوية ${rotation}°. أوقفنا الحماية لتجنب وضع البصمة في موضع خاطئ."
                         )
                     }
                     val pageBox = pdfPage.cropBox
@@ -1290,12 +1290,12 @@ class MainActivity : Activity() {
                         }
                         val pngBytes = ByteArrayOutputStream().use { stream ->
                             if (!overlay.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                                throw IllegalStateException("تعذر إنشاء طبقة البصمة للصفحة \${index + 1}")
+                                throw IllegalStateException("تعذر إنشاء طبقة البصمة للصفحة ${index + 1}")
                             }
                             stream.toByteArray()
                         }
                         val image = PDImageXObject.createFromByteArray(
-                            document, pngBytes, "forensic-overlay-\${index + 1}"
+                            document, pngBytes, "forensic-overlay-${index + 1}"
                         )
                         PDPageContentStream(
                             document, pdfPage, PDPageContentStream.AppendMode.APPEND, true, true
@@ -1310,7 +1310,7 @@ class MainActivity : Activity() {
                     }
                 }
 
-                val generatedFile = File(cacheDir, "protected_\${System.currentTimeMillis()}.pdf")
+                val generatedFile = File(cacheDir, "protected_${System.currentTimeMillis()}.pdf")
                 outputFile = generatedFile
                 document.save(generatedFile)
                 document.close()
@@ -1332,7 +1332,7 @@ class MainActivity : Activity() {
                             try {
                                 val extracted = ForensicSpatialEngine.extract(bitmap)
                                 if (extracted?.recipientId != recipientId) {
-                                    throw IllegalStateException("فشل التحقق من البصمة في الصفحة \${index + 1}")
+                                    throw IllegalStateException("فشل التحقق من البصمة في الصفحة ${index + 1}")
                                 }
                             } finally { bitmap.recycle() }
                         } finally { page.close() }
