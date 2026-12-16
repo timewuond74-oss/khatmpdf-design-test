@@ -115,27 +115,32 @@ internal object ForensicSpatialEngine {
             // Search at the corresponding tile size after our bounded working resize.
             val resizeScale = searchBitmap.width.toFloat() / source.width.toFloat()
             val expectedTile = (TILE * resizeScale).roundToInt().coerceAtLeast(64)
-            val sizes = listOf(
-                expectedTile,
-                (expectedTile * 0.8f).roundToInt(),
-                (expectedTile * 1.2f).roundToInt()
-            ).filter { it >= 64 }.distinct()
-            val validSizes = sizes.filter { it <= searchBitmap.width && it <= searchBitmap.height }
+            val tileCandidates = listOf(1.0f, 0.8f, 1.2f).map { factor ->
+                val stride = expectedTile * factor
+                stride.roundToInt() to stride
+            }.filter { (tileSize, _) ->
+                tileSize >= 64 && tileSize <= searchBitmap.width && tileSize <= searchBitmap.height
+            }.distinctBy { it.first }
+            val validSizes = tileCandidates.map { it.first }
 
             // PDF pages and resized protected images preserve the planting grid:
-            // each embedded 256px tile scales to a predictable tileSize. Probe those
-            // grid-aligned origins first instead of immediately scanning every offset.
-            val alignedRowCount = validSizes.sumOf { tileSize ->
-                ((searchBitmap.height - tileSize) / tileSize) + 1
+            // each embedded 256px tile scales to a predictable stride. Keep the
+            // fractional stride for tile origins to avoid cumulative rounding drift.
+            val alignedRowCount = tileCandidates.sumOf { (tileSize, stride) ->
+                ((searchBitmap.height - tileSize) / stride).toInt() + 1
             }.coerceAtLeast(1)
             var alignedRowsDone = 0
-            for (tileSize in validSizes) {
+            for ((tileSize, stride) in tileCandidates) {
                 val alignedMaxX = searchBitmap.width - tileSize
                 val alignedMaxY = searchBitmap.height - tileSize
-                var alignedY = 0
-                while (alignedY <= alignedMaxY) {
-                    var alignedX = 0
-                    while (alignedX <= alignedMaxX) {
+                var rowIndex = 0
+                while (true) {
+                    val alignedY = (rowIndex * stride).roundToInt()
+                    if (alignedY > alignedMaxY) break
+                    var columnIndex = 0
+                    while (true) {
+                        val alignedX = (columnIndex * stride).roundToInt()
+                        if (alignedX > alignedMaxX) break
                         val result = scanTile(
                             pixels, searchBitmap.width, searchBitmap.height,
                             alignedX, alignedY, tileSize
@@ -144,11 +149,11 @@ internal object ForensicSpatialEngine {
                             onProgress?.invoke(100)
                             return result
                         }
-                        alignedX += tileSize
+                        columnIndex++
                     }
                     alignedRowsDone++
                     onProgress?.invoke((alignedRowsDone * 15 / alignedRowCount).coerceIn(0, 15))
-                    alignedY += tileSize
+                    rowIndex++
                 }
             }
 
