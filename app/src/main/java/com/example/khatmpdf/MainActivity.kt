@@ -1270,18 +1270,20 @@ class MainActivity : Activity() {
                         )
                         overlayBitmap = overlay
                         overlay.eraseColor(Color.TRANSPARENT)
-                        val pixelCount = marked.width * marked.height
-                        val beforePixels = IntArray(pixelCount)
-                        val afterPixels = IntArray(pixelCount)
-                        val overlayPixels = IntArray(pixelCount)
-                        original.getPixels(beforePixels, 0, marked.width, 0, 0, marked.width, marked.height)
-                        marked.getPixels(afterPixels, 0, marked.width, 0, 0, marked.width, marked.height)
-                        for (pixelIndex in 0 until pixelCount) {
-                            val before = beforePixels[pixelIndex]
-                            val after = afterPixels[pixelIndex]
-                            if (before != after) overlayPixels[pixelIndex] = after or (0xFF shl 24)
+                        // Compare one row at a time to keep temporary memory bounded.
+                        val beforePixels = IntArray(marked.width)
+                        val afterPixels = IntArray(marked.width)
+                        val overlayPixels = IntArray(marked.width)
+                        for (y in 0 until marked.height) {
+                            original.getPixels(beforePixels, 0, marked.width, 0, y, marked.width, 1)
+                            marked.getPixels(afterPixels, 0, marked.width, 0, y, marked.width, 1)
+                            for (x in 0 until marked.width) {
+                                val before = beforePixels[x]
+                                val after = afterPixels[x]
+                                overlayPixels[x] = if (before != after) after or (0xFF shl 24) else Color.TRANSPARENT
+                            }
+                            overlay.setPixels(overlayPixels, 0, marked.width, 0, y, marked.width, 1)
                         }
-                        overlay.setPixels(overlayPixels, 0, marked.width, 0, 0, marked.width, marked.height)
                         val pngBytes = ByteArrayOutputStream().use { stream ->
                             if (!overlay.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
                                 throw IllegalStateException("تعذر إنشاء طبقة البصمة للصفحة ${index + 1}")
