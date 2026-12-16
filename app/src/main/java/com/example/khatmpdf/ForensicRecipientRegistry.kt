@@ -113,7 +113,7 @@ internal class ForensicRecipientRegistry(context: Context) {
             "تتضمن النسخة معرفاً محذوفاً سابقاً على هذا الجهاز؛ أوقفنا الاستعادة لمنع إعادة استخدامه"
         }
         val mergedRetired = currentRetired.apply { addAll(incomingRetired) }
-        current.keys.filter { it !in incoming }.forEach(mergedRetired::add)
+        current.keys.filter { it !in incoming }.forEach { mergedRetired.add(it) }
         writeRegistry(incoming, mergedRetired)
         return incoming.size
     }
