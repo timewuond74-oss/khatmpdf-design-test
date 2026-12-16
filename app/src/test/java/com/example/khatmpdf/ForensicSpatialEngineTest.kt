@@ -2,6 +2,7 @@ package com.example.khatmpdf
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -74,6 +75,28 @@ class ForensicSpatialEngineTest {
         } finally {
             decoded.recycle()
             marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun contentSelectionLeavesFlatTilesUnmodified() {
+        val source = Bitmap.createBitmap(512, 256, Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.WHITE)
+        val textured = texturedBitmap(256, 256)
+        Canvas(source).drawBitmap(textured, 256f, 0f, null)
+        val marked = ForensicSpatialEngine.embed(source, "B2C3D4E5")
+        try {
+            assertEquals(
+                source.getPixel(100, 100),
+                marked.getPixel(100, 100)
+            )
+            val result = ForensicSpatialEngine.extract(marked)
+            assertNotNull(result)
+            assertEquals("B2C3D4E5", result!!.recipientId)
+        } finally {
+            marked.recycle()
+            textured.recycle()
             source.recycle()
         }
     }
