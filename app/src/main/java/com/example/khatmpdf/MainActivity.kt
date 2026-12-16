@@ -1236,23 +1236,27 @@ class MainActivity : Activity() {
             var outputFile: File? = null
             var pdfDocument: PDDocument? = null
             try {
-                sourceCopy = File(cacheDir, "source_\${System.currentTimeMillis()}.pdf")
+                val sourceFile = File(cacheDir, "source_\${System.currentTimeMillis()}.pdf")
+                sourceCopy = sourceFile
                 contentResolver.openInputStream(sourceUri)?.use { input ->
-                    FileOutputStream(sourceCopy!!).use { output -> input.copyTo(output) }
+                    FileOutputStream(sourceFile).use { output -> input.copyTo(output) }
                 } ?: throw IllegalStateException("تعذر قراءة ملف PDF الأصلي")
 
-                sourcePfd = ParcelFileDescriptor.open(sourceCopy, ParcelFileDescriptor.MODE_READ_ONLY)
-                renderer = PdfRenderer(sourcePfd)
-                if (renderer.pageCount == 0) throw IllegalStateException("ملف PDF لا يحتوي على صفحات")
+                val sourceDescriptor = ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                sourcePfd = sourceDescriptor
+                val pdfRenderer = PdfRenderer(sourceDescriptor)
+                renderer = pdfRenderer
+                if (pdfRenderer.pageCount == 0) throw IllegalStateException("ملف PDF لا يحتوي على صفحات")
 
                 PDFBoxResourceLoader.init(applicationContext)
-                pdfDocument = PDDocument.load(sourceCopy)
-                if (pdfDocument.numberOfPages != renderer.pageCount) {
+                val document = PDDocument.load(sourceFile)
+                pdfDocument = document
+                if (document.numberOfPages != pdfRenderer.pageCount) {
                     throw IllegalStateException("تعذر مطابقة صفحات PDF بين محركي القراءة")
                 }
 
-                for (index in 0 until renderer.pageCount) {
-                    val pdfPage = pdfDocument.getPage(index)
+                for (index in 0 until pdfRenderer.pageCount) {
+                    val pdfPage = document.getPage(index)
                     val rotation = ((pdfPage.rotation % 360) + 360) % 360
                     if (rotation != 0) {
                         throw IllegalStateException(
@@ -1260,38 +1264,41 @@ class MainActivity : Activity() {
                         )
                     }
                     val mediaBox = pdfPage.mediaBox
-                    val page = renderer.openPage(index)
+                    val renderPage = pdfRenderer.openPage(index)
                     var originalBitmap: Bitmap? = null
                     var markedBitmap: Bitmap? = null
                     var overlayBitmap: Bitmap? = null
                     try {
                         // 2000px bounds memory use while retaining enough spatial detail for the marker.
-                        originalBitmap = renderForensicPage(page, 2000)
-                        markedBitmap = ForensicSpatialEngine.embed(originalBitmap, recipientId)
-                        overlayBitmap = Bitmap.createBitmap(
-                            markedBitmap.width, markedBitmap.height, Bitmap.Config.ARGB_8888
+                        val original = renderForensicPage(renderPage, 2000)
+                        originalBitmap = original
+                        val marked = ForensicSpatialEngine.embed(original, recipientId)
+                        markedBitmap = marked
+                        val overlay = Bitmap.createBitmap(
+                            marked.width, marked.height, Bitmap.Config.ARGB_8888
                         )
-                        overlayBitmap.eraseColor(Color.TRANSPARENT)
-                        for (y in 0 until markedBitmap.height) {
-                            for (x in 0 until markedBitmap.width) {
-                                val before = originalBitmap.getPixel(x, y)
-                                val after = markedBitmap.getPixel(x, y)
+                        overlayBitmap = overlay
+                        overlay.eraseColor(Color.TRANSPARENT)
+                        for (y in 0 until marked.height) {
+                            for (x in 0 until marked.width) {
+                                val before = original.getPixel(x, y)
+                                val after = marked.getPixel(x, y)
                                 if (before != after) {
-                                    overlayBitmap.setPixel(x, y, after or (0xFF shl 24))
+                                    overlay.setPixel(x, y, after or (0xFF shl 24))
                                 }
                             }
                         }
                         val pngBytes = ByteArrayOutputStream().use { stream ->
-                            if (!overlayBitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                            if (!overlay.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
                                 throw IllegalStateException("تعذر إنشاء طبقة البصمة للصفحة \${index + 1}")
                             }
                             stream.toByteArray()
                         }
                         val image = PDImageXObject.createFromByteArray(
-                            pdfDocument, pngBytes, "forensic-overlay-\${index + 1}"
+                            document, pngBytes, "forensic-overlay-\${index + 1}"
                         )
                         PDPageContentStream(
-                            pdfDocument, pdfPage, PDPageContentStream.AppendMode.APPEND, true, true
+                            document, pdfPage, PDPageContentStream.AppendMode.APPEND, true, true
                         ).use { content ->
                             content.drawImage(image, 0f, 0f, mediaBox.width, mediaBox.height)
                         }
@@ -1299,21 +1306,23 @@ class MainActivity : Activity() {
                         overlayBitmap?.recycle()
                         markedBitmap?.recycle()
                         originalBitmap?.recycle()
-                        page.close()
+                        renderPage.close()
                     }
                 }
 
                 val generatedFile = File(cacheDir, "protected_\${System.currentTimeMillis()}.pdf")
                 outputFile = generatedFile
-                pdfDocument.save(generatedFile)
-                pdfDocument.close()
+                document.save(generatedFile)
+                document.close()
                 pdfDocument = null
 
                 // Verify the saved PDF by rendering every page and extracting the same recipient ID.
-                val verifyPfd = ParcelFileDescriptor.open(generatedFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                val verifyRenderer = PdfRenderer(verifyPfd)
+                val verifyDescriptor = ParcelFileDescriptor.open(
+                    generatedFile, ParcelFileDescriptor.MODE_READ_ONLY
+                )
+                val verifyRenderer = PdfRenderer(verifyDescriptor)
                 try {
-                    if (verifyRenderer.pageCount != renderer.pageCount) {
+                    if (verifyRenderer.pageCount != pdfRenderer.pageCount) {
                         throw IllegalStateException("عدد صفحات النسخة الناتجة لا يطابق الأصل")
                     }
                     for (index in 0 until verifyRenderer.pageCount) {
@@ -1330,7 +1339,7 @@ class MainActivity : Activity() {
                     }
                 } finally {
                     verifyRenderer.close()
-                    verifyPfd.close()
+                    verifyDescriptor.close()
                 }
 
                 val resultUri = FileProvider.getUriForFile(
