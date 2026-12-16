@@ -58,6 +58,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
+    private val previewExecutor = Executors.newSingleThreadExecutor()
 
     private val previewRequest = AtomicInteger(0)
     private var inputUri: Uri? = null
@@ -290,7 +291,7 @@ class MainActivity : Activity() {
             maxLines = 2
         }
         content.addView(selectedNameLabel)
-        previewHint = valueLabel("اختر ملف PDF لعرض المعاينة").apply {
+        previewHint = valueLabel("").apply {
             maxLines = 2
             gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(48)
@@ -383,11 +384,6 @@ class MainActivity : Activity() {
             }, matchWrap())
         }
         root.addView(TextView(this).apply {
-            text = "اختر نوع الملف الذي تريد حمايته"
-            textSize = 16f
-            setTextColor(Color.rgb(90, 103, 125))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(28))
         }, matchWrap())
         val pdf = primaryButton("حماية ملفات PDF")
         root.addView(pdf, matchWrap())
@@ -438,7 +434,6 @@ class MainActivity : Activity() {
         }
         scroll.addView(content)
         content.addView(sectionTitle("سجل المستلمين المحلي"))
-        content.addView(valueLabel("لكل مستلم معرف ثابت من 8 خانات. تعديل الاسم لا يغير المعرف، وحذف المستلم يمنع إعادة استخدامه."))
         content.addView(TextView(this).apply {
             text = "عدد المستلمين: ${store.count()}"
             textSize = 16f
@@ -512,9 +507,6 @@ class MainActivity : Activity() {
             list.addView(card, matchWrap())
         }
         content.addView(list, matchWrap())
-        content.addView(secondaryButton("العودة إلى الرئيسية").apply {
-            setOnClickListener { showHome() }
-        }, matchWrap())
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
@@ -621,7 +613,7 @@ class MainActivity : Activity() {
             maxLines = 2
         }
         content.addView(selectedImageNameLabel)
-        imagePreviewHint = valueLabel("اختر صورة لعرض المعاينة")
+        imagePreviewHint = valueLabel("")
         content.addView(imagePreviewHint)
 
         content.addView(sectionTitle("3. اسم المستلم"))
@@ -641,7 +633,6 @@ class MainActivity : Activity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        content.addView(valueLabel("تُدمج العلامة داخل تفاصيل الصورة ولا تضيف صبغة أو كتابة ظاهرة"))
 
         imageProtectButton = primaryButton("إنشاء ومشاركة الصورة")
         content.addView(imageProtectButton, matchWrap())
@@ -657,12 +648,12 @@ class MainActivity : Activity() {
         val source = selectedImageUris.firstOrNull()
         if (source == null) {
             imagePreviewImage.setImageDrawable(null)
-            imagePreviewHint.text = "اختر صورة لعرض المعاينة"
+            imagePreviewHint.text = ""
             return
         }
         val requestId = imagePreviewRequest.incrementAndGet()
         imagePreviewHint.text = "جارٍ تحميل المعاينة الأصلية..."
-        executor.execute {
+        previewExecutor.execute {
             var bitmap: Bitmap? = null
             try {
                 bitmap = decodeImageBitmap(source, 1200)
@@ -690,7 +681,7 @@ class MainActivity : Activity() {
         val source = inputUri ?: return
         val requestId = previewRequest.incrementAndGet()
         previewHint.text = "معاينة أصلية دون تغيير؛ العلامة الجنائية لا تظهر للعين"
-        executor.execute {
+        previewExecutor.execute {
             var renderer: PdfRenderer? = null
             var pfd: ParcelFileDescriptor? = null
             var bitmap: Bitmap? = null
@@ -1279,15 +1270,18 @@ class MainActivity : Activity() {
                         )
                         overlayBitmap = overlay
                         overlay.eraseColor(Color.TRANSPARENT)
-                        for (y in 0 until marked.height) {
-                            for (x in 0 until marked.width) {
-                                val before = original.getPixel(x, y)
-                                val after = marked.getPixel(x, y)
-                                if (before != after) {
-                                    overlay.setPixel(x, y, after or (0xFF shl 24))
-                                }
-                            }
+                        val pixelCount = marked.width * marked.height
+                        val beforePixels = IntArray(pixelCount)
+                        val afterPixels = IntArray(pixelCount)
+                        val overlayPixels = IntArray(pixelCount)
+                        original.getPixels(beforePixels, 0, marked.width, 0, 0, marked.width, marked.height)
+                        marked.getPixels(afterPixels, 0, marked.width, 0, 0, marked.width, marked.height)
+                        for (pixelIndex in 0 until pixelCount) {
+                            val before = beforePixels[pixelIndex]
+                            val after = afterPixels[pixelIndex]
+                            if (before != after) overlayPixels[pixelIndex] = after or (0xFF shl 24)
                         }
+                        overlay.setPixels(overlayPixels, 0, marked.width, 0, 0, marked.width, marked.height)
                         val pngBytes = ByteArrayOutputStream().use { stream ->
                             if (!overlay.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
                                 throw IllegalStateException("تعذر إنشاء طبقة البصمة للصفحة ${index + 1}")
@@ -1434,6 +1428,7 @@ class MainActivity : Activity() {
         previewRequest.incrementAndGet()
         imagePreviewRequest.incrementAndGet()
         executor.shutdown()
+        previewExecutor.shutdownNow()
         super.onDestroy()
     }
 }
