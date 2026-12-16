@@ -58,7 +58,12 @@ internal object ForensicSpatialEngine {
         if (source.width < 205 || source.height < 205) return null
         // A bounded working copy keeps the search practical on phones with modest RAM.
         val searchBitmap = if (max(source.width, source.height) > 1200) {
-            val scale = 1200f / max(source.width, source.height)
+            val largest = max(source.width, source.height).toFloat()
+            val smallest = minOf(source.width, source.height).toFloat()
+            // Keep a complete embedded 256px tile large enough to decode. For very
+            // panoramic images this may exceed 1200px on the long axis, but avoids
+            // distorting the aspect ratio or shrinking the marker below its grid.
+            val scale = minOf(1f, max(1200f / largest, TILE / smallest))
             Bitmap.createScaledBitmap(
                 source,
                 (source.width * scale).roundToInt().coerceAtLeast(1),
@@ -72,7 +77,7 @@ internal object ForensicSpatialEngine {
         try {
             val sizes = listOf(256, 224, 288, 205, 307)
             // Finer candidate spacing reduces alignment misses in screenshot crops.
-            val step = if (max(searchBitmap.width, searchBitmap.height) <= 640) 8 else 8
+            val step = if (max(searchBitmap.width, searchBitmap.height) <= 640) 2 else 8
             for (tileSize in sizes) {
                 if (tileSize > searchBitmap.width || tileSize > searchBitmap.height) continue
                 val maxX = searchBitmap.width - tileSize
