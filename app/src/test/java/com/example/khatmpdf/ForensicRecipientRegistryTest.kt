@@ -1,6 +1,5 @@
 package com.example.khatmpdf
 
-import android.app.Application
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -18,7 +17,7 @@ class ForensicRecipientRegistryTest {
 
     @Before
     fun setUp() {
-        val app = RuntimeEnvironment.getApplication<Application>()
+        val app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences("forensic_recipient_registry_v2", 0).edit().clear().commit()
         registry = ForensicRecipientRegistry(app)
     }
