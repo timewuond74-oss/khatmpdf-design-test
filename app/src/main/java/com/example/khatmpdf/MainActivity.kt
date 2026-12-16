@@ -943,7 +943,7 @@ class MainActivity : Activity() {
                                 try {
                                     pagesChecked++
                                     updateProcessing(pageBase, "تحليل البصمة في الصفحة ${index + 1}...")
-                                    found = ForensicSpatialEngine.extract(bitmap) { percent ->
+                                    found = ForensicSpatialEngine.extractPdf(bitmap) { percent ->
                                         updateProcessing(
                                             pageBase + (percent * pageSpan / 100),
                                             "تحليل الصفحة ${index + 1} من ${renderer.pageCount}: ${percent}%"
