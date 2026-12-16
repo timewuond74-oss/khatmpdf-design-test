@@ -1,6 +1,9 @@
 name: Run Android Unit Tests
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
