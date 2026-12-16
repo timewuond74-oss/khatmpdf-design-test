@@ -127,22 +127,24 @@ internal object ForensicSpatialEngine {
         for (bitIndex in coded.indices) {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
-            val quadrant = bestQuadrant(bitmap, left, top, cellX, cellY, 1f)
-            val patchX = left + cellX + (quadrant % 2) * PATCH
-            val patchY = top + cellY + (quadrant / 2) * PATCH
             val sign = if (coded[bitIndex]) 1 else -1
             val pattern = pattern(bitIndex)
-            for (sample in 0 until PATCH * PATCH) {
-                val x = patchX + sample % PATCH
-                val y = patchY + sample / PATCH
-                val old = bitmap.getPixel(x, y)
-                val delta = sign * pattern[sample] * AMPLITUDE
-                val red = (android.graphics.Color.red(old) + delta).coerceIn(0, 255)
-                val green = (android.graphics.Color.green(old) + delta).coerceIn(0, 255)
-                val blue = (android.graphics.Color.blue(old) + delta).coerceIn(0, 255)
-                bitmap.setPixel(x, y, android.graphics.Color.argb(
-                    android.graphics.Color.alpha(old), red, green, blue
-                ))
+            // Four spatial sub-patches carry the same bit; majority voting absorbs local damage.
+            for (quadrant in 0..3) {
+                val patchX = left + cellX + (quadrant % 2) * PATCH
+                val patchY = top + cellY + (quadrant / 2) * PATCH
+                for (sample in 0 until PATCH * PATCH) {
+                    val x = patchX + sample % PATCH
+                    val y = patchY + sample / PATCH
+                    val old = bitmap.getPixel(x, y)
+                    val delta = sign * pattern[sample] * AMPLITUDE
+                    val red = (android.graphics.Color.red(old) + delta).coerceIn(0, 255)
+                    val green = (android.graphics.Color.green(old) + delta).coerceIn(0, 255)
+                    val blue = (android.graphics.Color.blue(old) + delta).coerceIn(0, 255)
+                    bitmap.setPixel(x, y, android.graphics.Color.argb(
+                        android.graphics.Color.alpha(old), red, green, blue
+                    ))
+                }
             }
         }
     }
@@ -153,16 +155,14 @@ internal object ForensicSpatialEngine {
         for (bitIndex in received.indices) {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
-            var strongestCorrelation = 0.0
+            var positiveVotes = 0
             for (quadrant in 0..3) {
                 val correlation = quadrantCorrelation(
                     bitmap, left, top, cellX, cellY, scale, quadrant, bitIndex
                 )
-                if (kotlin.math.abs(correlation) > kotlin.math.abs(strongestCorrelation)) {
-                    strongestCorrelation = correlation
-                }
+                if (correlation >= 0.0) positiveVotes++
             }
-            received[bitIndex] = strongestCorrelation >= 0.0
+            received[bitIndex] = positiveVotes >= 2
         }
         val decoded = ForensicErrorCorrection.decode(received, 16) ?: return null
         val envelope = decoded.payload
