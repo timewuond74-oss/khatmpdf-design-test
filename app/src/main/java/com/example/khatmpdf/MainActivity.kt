@@ -915,7 +915,8 @@ class MainActivity : Activity() {
                         if (renderer.pageCount == 0) throw IllegalStateException("ملف PDF لا يحتوي على صفحات")
                         for (index in 0 until renderer.pageCount) {
                             val pageBase = 8 + (index * 88 / renderer.pageCount)
-                            val pageSpan = max(1, 88 / renderer.pageCount)
+                            val pageEnd = 8 + ((index + 1) * 88 / renderer.pageCount)
+                            val pageSpan = max(1, pageEnd - pageBase)
                             updateProcessing(pageBase, "تجهيز الصفحة ${index + 1} من ${renderer.pageCount}...")
                             val page = renderer.openPage(index)
                             try {
@@ -925,7 +926,7 @@ class MainActivity : Activity() {
                                     updateProcessing(pageBase + 2, "تحليل البصمة في الصفحة ${index + 1}...")
                                     found = ForensicSpatialEngine.extract(bitmap) { percent ->
                                         updateProcessing(
-                                            pageBase + 2 + (percent * (pageSpan - 2) / 100),
+                                            pageBase + (percent * pageSpan / 100),
                                             "تحليل الصفحة ${index + 1} من ${renderer.pageCount}: ${percent}%"
                                         )
                                     }
