@@ -30,6 +30,20 @@ class ForensicSpatialEngineTest {
     }
 
     @Test
+    fun alignedExtractionReadsFreshlyEmbeddedImage() {
+        val source = texturedBitmap(512, 512)
+        val marked = ForensicSpatialEngine.embed(source, "R4S5T6U7")
+        try {
+            val result = ForensicSpatialEngine.extractAligned(marked)
+            assertNotNull(result)
+            assertEquals("R4S5T6U7", result!!.recipientId)
+        } finally {
+            marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
     fun anIntactCroppedSpatialCellRemainsReadable() {
         val source = texturedBitmap(512, 512)
         val marked = ForensicSpatialEngine.embed(source, "A1B2C3D4")

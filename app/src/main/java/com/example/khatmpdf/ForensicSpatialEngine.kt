@@ -61,6 +61,24 @@ internal object ForensicSpatialEngine {
         }
     }
 
+    /** Fast no-offset verification for freshly embedded output tiles. */
+    fun extractAligned(source: Bitmap): ScanResult? {
+        if (source.width < TILE || source.height < TILE) return null
+        val pixels = IntArray(source.width * source.height)
+        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        var top = 0
+        while (top + TILE <= source.height) {
+            var left = 0
+            while (left + TILE <= source.width) {
+                val result = scanTile(pixels, source.width, source.height, left, top, TILE)
+                if (result != null) return result
+                left += TILE
+            }
+            top += TILE
+        }
+        return null
+    }
+
     fun extract(source: Bitmap): ScanResult? {
         if (source.width < 64 || source.height < 64) return null
         // A bounded working copy keeps the search practical on phones with modest RAM.

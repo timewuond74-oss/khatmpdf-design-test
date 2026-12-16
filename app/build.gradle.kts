@@ -29,7 +29,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.khatmpdf"
-        minSdk = 23
+        minSdk = 28
         targetSdk = 35
         versionCode = 53
         versionName = "2.2.1"
