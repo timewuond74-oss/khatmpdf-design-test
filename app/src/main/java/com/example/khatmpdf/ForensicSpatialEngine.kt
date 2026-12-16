@@ -18,7 +18,7 @@ internal object ForensicSpatialEngine {
     private const val GRID_ROWS = 28
     private const val CELL = 8
     private const val PATCH = 4
-    private const val AMPLITUDE = 5
+    private const val AMPLITUDE = 2
 
     data class ScanResult(
         val recipientId: String,
@@ -77,6 +77,48 @@ internal object ForensicSpatialEngine {
             }
             top += TILE
         }
+        return null
+    }
+
+    /**
+     * Bounded PDF-page scan. PDF protection and inspection use the same
+     * PdfRenderer sizing rule, so the planting grid is known; only small
+     * rasterization scale deviations are searched. Never falls back to a
+     * pixel-by-pixel exhaustive scan.
+     */
+    fun extractPdf(source: Bitmap, onProgress: ((Int) -> Unit)? = null): ScanResult? {
+        if (source.width < TILE || source.height < TILE) {
+            onProgress?.invoke(100)
+            return null
+        }
+        val pixels = IntArray(source.width * source.height)
+        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        val tileSizes = listOf(0.98f, 1.0f, 1.02f)
+            .map { (TILE * it).roundToInt() }
+            .distinct()
+            .filter { it <= source.width && it <= source.height }
+        val totalRows = tileSizes.sumOf { size ->
+            ((source.height - size) / size) + 1
+        }.coerceAtLeast(1)
+        var completedRows = 0
+        for (size in tileSizes) {
+            var top = 0
+            while (top + size <= source.height) {
+                var left = 0
+                while (left + size <= source.width) {
+                    val result = scanTile(pixels, source.width, source.height, left, top, size)
+                    if (result != null) {
+                        onProgress?.invoke(100)
+                        return result
+                    }
+                    left += size
+                }
+                completedRows++
+                onProgress?.invoke((completedRows * 100 / totalRows).coerceIn(0, 100))
+                top += size
+            }
+        }
+        onProgress?.invoke(100)
         return null
     }
 
@@ -251,7 +293,9 @@ internal object ForensicSpatialEngine {
             val sign = if (coded[bitIndex]) 1 else -1
             val pattern = pattern(bitIndex)
             // Four spatial sub-patches carry the same bit; majority voting absorbs local damage.
-            for (quadrant in 0..3) {
+            // Two diagonally separated replicas retain majority decoding while
+            // reducing the modified area from 87.5% to 43.75% of each tile.
+            for (quadrant in intArrayOf(0, 3)) {
                 val patchX = cellX + (quadrant % 2) * PATCH
                 val patchY = cellY + (quadrant / 2) * PATCH
                 for (sample in 0 until PATCH * PATCH) {
