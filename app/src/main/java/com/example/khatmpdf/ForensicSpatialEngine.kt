@@ -85,7 +85,7 @@ internal object ForensicSpatialEngine {
                 (expectedTile * 1.2f).roundToInt()
             ).filter { it >= 64 }.distinct()
             // Smaller tiles need denser alignment sampling because each pixel matters more.
-            val step = max(1, expectedTile / 32)
+            val step = if (max(searchBitmap.width, searchBitmap.height) <= 640) 2 else max(1, expectedTile / 32)
             for (tileSize in sizes) {
                 if (tileSize > searchBitmap.width || tileSize > searchBitmap.height) continue
                 val maxX = searchBitmap.width - tileSize
@@ -216,7 +216,7 @@ internal object ForensicSpatialEngine {
             if (bitIndex < 64 && (positiveVotes <= 1 || positiveVotes >= 3)) {
                 coherentBits++
             }
-            if (bitIndex == 63 && coherentBits < 48) return null
+            if (bitIndex == 63 && coherentBits < 44) return null
         }
         val decoded = ForensicErrorCorrection.decode(received, 16) ?: return null
         val envelope = decoded.payload
