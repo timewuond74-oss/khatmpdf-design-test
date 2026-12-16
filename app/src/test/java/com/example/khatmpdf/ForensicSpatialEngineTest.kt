@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,6 +24,24 @@ class ForensicSpatialEngineTest {
             val result = ForensicSpatialEngine.extract(marked)
             assertNotNull(result)
             assertEquals("K7M4P9X2", result!!.recipientId)
+        } finally {
+            marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun extractionProgressIsMonotonicAndCompletes() {
+        val source = texturedBitmap(256, 256)
+        val marked = ForensicSpatialEngine.embed(source, "P4Q5R6S7")
+        val progress = mutableListOf<Int>()
+        try {
+            val result = ForensicSpatialEngine.extract(marked) { progress.add(it) }
+            assertNotNull(result)
+            assertEquals("P4Q5R6S7", result!!.recipientId)
+            assertTrue(progress.isNotEmpty())
+            assertEquals(100, progress.last())
+            assertTrue(progress.zipWithNext().all { (before, after) -> before <= after })
         } finally {
             marked.recycle()
             source.recycle()
