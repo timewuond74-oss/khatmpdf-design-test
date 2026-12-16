@@ -69,8 +69,10 @@ internal object ForensicSpatialEngine {
             )
         } else source
         val owned = searchBitmap !== source
+        val pixels = IntArray(searchBitmap.width * searchBitmap.height)
+        searchBitmap.getPixels(pixels, 0, searchBitmap.width, 0, 0, searchBitmap.width, searchBitmap.height)
         try {
-            val sizes = listOf(205, 256, 307)
+            val sizes = listOf(256, 205, 307)
             val step = 16
             for (tileSize in sizes) {
                 if (tileSize > searchBitmap.width || tileSize > searchBitmap.height) continue
@@ -80,7 +82,7 @@ internal object ForensicSpatialEngine {
                 while (y <= maxY) {
                     var x = 0
                     while (x <= maxX) {
-                        val result = scanTile(searchBitmap, x, y, tileSize)
+                        val result = scanTile(pixels, searchBitmap.width, searchBitmap.height, x, y, tileSize)
                         if (result != null) return result
                         x += step
                     }
@@ -95,7 +97,7 @@ internal object ForensicSpatialEngine {
                     for (ey in (0..maxY step step).plus(edgeYs).distinct()) {
                         for (ex in (0..maxX step step).plus(edgeXs).distinct()) {
                             if (ex == maxX || ey == maxY) {
-                                val result = scanTile(searchBitmap, ex, ey, tileSize)
+                                val result = scanTile(pixels, searchBitmap.width, searchBitmap.height, ex, ey, tileSize)
                                 if (result != null) return result
                             }
                         }
@@ -149,7 +151,14 @@ internal object ForensicSpatialEngine {
         }
     }
 
-    private fun scanTile(bitmap: Bitmap, left: Int, top: Int, tileSize: Int): ScanResult? {
+    private fun scanTile(
+        pixels: IntArray,
+        bitmapWidth: Int,
+        bitmapHeight: Int,
+        left: Int,
+        top: Int,
+        tileSize: Int
+    ): ScanResult? {
         val scale = tileSize.toFloat() / TILE
         val received = BooleanArray(GRID_COLUMNS * GRID_ROWS)
         for (bitIndex in received.indices) {
@@ -158,7 +167,8 @@ internal object ForensicSpatialEngine {
             var positiveVotes = 0
             for (quadrant in 0..3) {
                 val correlation = quadrantCorrelation(
-                    bitmap, left, top, cellX, cellY, scale, quadrant, bitIndex
+                    pixels, bitmapWidth, bitmapHeight, left, top, cellX, cellY,
+                    scale, quadrant, bitIndex
                 )
                 if (correlation >= 0.0) positiveVotes++
             }
@@ -176,7 +186,9 @@ internal object ForensicSpatialEngine {
     }
 
     private fun quadrantCorrelation(
-        bitmap: Bitmap,
+        pixels: IntArray,
+        bitmapWidth: Int,
+        bitmapHeight: Int,
         left: Int,
         top: Int,
         cellX: Int,
@@ -191,9 +203,9 @@ internal object ForensicSpatialEngine {
         for (sample in values.indices) {
             val localX = originX + sample % PATCH
             val localY = originY + sample / PATCH
-            val x = (left + (localX * scale).roundToInt()).coerceIn(0, bitmap.width - 1)
-            val y = (top + (localY * scale).roundToInt()).coerceIn(0, bitmap.height - 1)
-            values[sample] = luminance(bitmap.getPixel(x, y))
+            val x = (left + (localX * scale).roundToInt()).coerceIn(0, bitmapWidth - 1)
+            val y = (top + (localY * scale).roundToInt()).coerceIn(0, bitmapHeight - 1)
+            values[sample] = luminance(pixels[y * bitmapWidth + x])
         }
         val mean = values.average()
         val signs = pattern(bitIndex)
