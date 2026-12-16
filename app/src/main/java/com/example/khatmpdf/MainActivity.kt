@@ -1263,7 +1263,7 @@ class MainActivity : Activity() {
                             "الصفحة \${index + 1} مدوّرة بزاوية \${rotation}°. أوقفنا الحماية لتجنب وضع البصمة في موضع خاطئ."
                         )
                     }
-                    val mediaBox = pdfPage.mediaBox
+                    val pageBox = pdfPage.cropBox
                     val renderPage = pdfRenderer.openPage(index)
                     var originalBitmap: Bitmap? = null
                     var markedBitmap: Bitmap? = null
@@ -1300,7 +1300,7 @@ class MainActivity : Activity() {
                         PDPageContentStream(
                             document, pdfPage, PDPageContentStream.AppendMode.APPEND, true, true
                         ).use { content ->
-                            content.drawImage(image, 0f, 0f, mediaBox.width, mediaBox.height)
+                            content.drawImage(image, pageBox.lowerLeftX, pageBox.lowerLeftY, pageBox.width, pageBox.height)
                         }
                     } finally {
                         overlayBitmap?.recycle()
