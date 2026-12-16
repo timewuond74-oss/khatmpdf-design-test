@@ -46,7 +46,11 @@ internal object ForensicSpatialEngine {
             throw IllegalStateException("لا توجد مساحة كافية لزرع العلامة")
         }
         try {
-            positions.forEach { (left, top) -> embedTile(output, left, top, coded) }
+            // Read/write pixels in bulk instead of crossing the Bitmap API for every sample.
+            val pixels = IntArray(output.width * output.height)
+            output.getPixels(pixels, 0, output.width, 0, 0, output.width, output.height)
+            positions.forEach { (left, top) -> embedTile(pixels, output.width, left, top, coded) }
+            output.setPixels(pixels, 0, output.width, 0, 0, output.width, output.height)
             return output
         } catch (error: Exception) {
             output.recycle()
@@ -161,7 +165,7 @@ internal object ForensicSpatialEngine {
         }
     }
 
-    private fun embedTile(bitmap: Bitmap, left: Int, top: Int, coded: BooleanArray) {
+    private fun embedTile(pixels: IntArray, bitmapWidth: Int, left: Int, top: Int, coded: BooleanArray) {
         for (bitIndex in coded.indices) {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
@@ -174,14 +178,15 @@ internal object ForensicSpatialEngine {
                 for (sample in 0 until PATCH * PATCH) {
                     val x = patchX + sample % PATCH
                     val y = patchY + sample / PATCH
-                    val old = bitmap.getPixel(x, y)
+                    val pixelIndex = y * bitmapWidth + x
+                    val old = pixels[pixelIndex]
                     val delta = sign * pattern[sample] * AMPLITUDE
                     val red = (android.graphics.Color.red(old) + delta).coerceIn(0, 255)
                     val green = (android.graphics.Color.green(old) + delta).coerceIn(0, 255)
                     val blue = (android.graphics.Color.blue(old) + delta).coerceIn(0, 255)
-                    bitmap.setPixel(x, y, android.graphics.Color.argb(
+                    pixels[pixelIndex] = android.graphics.Color.argb(
                         android.graphics.Color.alpha(old), red, green, blue
-                    ))
+                    )
                 }
             }
         }
