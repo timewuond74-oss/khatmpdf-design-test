@@ -85,6 +85,13 @@ internal object ForensicSpatialEngine {
             onProgress?.invoke(100)
             return null
         }
+        // Protected originals and PDF pages retain the planting grid. Check those
+        // exact tile positions first, avoiding the expensive arbitrary-offset scan.
+        val alignedResult = extractAligned(source)
+        if (alignedResult != null) {
+            onProgress?.invoke(100)
+            return alignedResult
+        }
         // A bounded working copy keeps the search practical on phones with modest RAM.
         val searchBitmap = if (max(source.width, source.height) > 1200) {
             val largest = max(source.width, source.height).toFloat()
@@ -281,21 +288,22 @@ internal object ForensicSpatialEngine {
         quadrant: Int,
         bitIndex: Int
     ): Double {
-        val values = IntArray(PATCH * PATCH)
         val originX = cellX + (quadrant % 2) * PATCH
         val originY = cellY + (quadrant / 2) * PATCH
-        for (sample in values.indices) {
+        val signs = pattern(bitIndex)
+        var sum = 0
+        var signedSum = 0
+        for (sample in 0 until PATCH * PATCH) {
             val localX = originX + sample % PATCH
             val localY = originY + sample / PATCH
             val x = (left + (localX * scale).roundToInt()).coerceIn(0, bitmapWidth - 1)
             val y = (top + (localY * scale).roundToInt()).coerceIn(0, bitmapHeight - 1)
-            values[sample] = luminance(pixels[y * bitmapWidth + x])
+            val value = luminance(pixels[y * bitmapWidth + x])
+            sum += value
+            signedSum += value * signs[sample]
         }
-        val mean = values.average()
-        val signs = pattern(bitIndex)
-        var correlation = 0.0
-        for (index in values.indices) correlation += (values[index] - mean) * signs[index]
-        return correlation
+        val mean = sum.toDouble() / (PATCH * PATCH)
+        return signedSum - mean * PATTERN_SUMS[bitIndex]
     }
 
     private fun bestQuadrant(
@@ -330,13 +338,19 @@ internal object ForensicSpatialEngine {
         return best
     }
 
-    private fun pattern(bitIndex: Int): IntArray {
-        var state = bitIndex * -1640531527 + 0x13579BDF
-        return IntArray(PATCH * PATCH) {
-            state = state * 1664525 + 1013904223
-            if (state < 0) -1 else 1
+    private val PATTERNS: Array<IntArray> =
+        Array(GRID_COLUMNS * GRID_ROWS) { bitIndex ->
+            var state = bitIndex * -1640531527 + 0x13579BDF
+            IntArray(PATCH * PATCH) {
+                state = state * 1664525 + 1013904223
+                if (state < 0) -1 else 1
+            }
         }
-    }
+
+    private val PATTERN_SUMS: IntArray =
+        IntArray(GRID_COLUMNS * GRID_ROWS) { PATTERNS[it].sum() }
+
+    private fun pattern(bitIndex: Int): IntArray = PATTERNS[bitIndex]
 
     private fun luminance(pixel: Int): Int =
         (android.graphics.Color.red(pixel) * 299 +
