@@ -1,7 +1,8 @@
 package com.example.khatmpdf
 
 import android.graphics.Bitmap
-import android.graphics.Rect
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -54,6 +55,24 @@ class ForensicSpatialEngineTest {
             assertEquals("ZZZZZZZZ", result!!.recipientId)
         } finally {
             resized.recycle()
+            marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun jpegReencodingAtHighQualityRetainsRecipientId() {
+        val source = texturedBitmap(256, 256)
+        val marked = ForensicSpatialEngine.embed(source, "M4N5P6Q7")
+        val bytes = ByteArrayOutputStream()
+        marked.compress(Bitmap.CompressFormat.JPEG, 98, bytes)
+        val decoded = BitmapFactory.decodeByteArray(bytes.toByteArray(), 0, bytes.size())
+        try {
+            val result = ForensicSpatialEngine.extract(decoded)
+            assertNotNull(result)
+            assertEquals("M4N5P6Q7", result!!.recipientId)
+        } finally {
+            decoded.recycle()
             marked.recycle()
             source.recycle()
         }
