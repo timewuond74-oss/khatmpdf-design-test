@@ -398,7 +398,7 @@ class MainActivity : Activity() {
         val images = primaryButton("حماية الصور")
         root.addView(images, matchWrap())
         images.setOnClickListener { buildImagesScreen() }
-        val inspect = secondaryButton("فحص ملف مسرّب وتحديد المستلم")
+        val inspect = coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(inspect, matchWrap())
         inspect.setOnClickListener {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -409,7 +409,7 @@ class MainActivity : Activity() {
             }
             startActivityForResult(intent, PICK_FORENSIC_FILE)
         }
-        val croppedScreenshotExtract = secondaryButton("استخراج العلامة من لقطة شاشة مقصوصة")
+        val croppedScreenshotExtract = coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(croppedScreenshotExtract, matchWrap())
         croppedScreenshotExtract.setOnClickListener {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -419,7 +419,7 @@ class MainActivity : Activity() {
             }
             startActivityForResult(intent, PICK_CROPPED_SCREENSHOT)
         }
-        val registry = secondaryButton("إدارة سجل المستلمين والمعرفات")
+        val registry = coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
         root.addView(registry, matchWrap())
         registry.setOnClickListener { showRecipientRegistryScreen() }
         setContentView(scroll)
@@ -520,8 +520,8 @@ class MainActivity : Activity() {
         }
         scroll.addView(content)
         val backupActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        backupActions.addView(secondaryButton("نسخ احتياطي مشفر").apply { setOnClickListener { exportRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
-        backupActions.addView(secondaryButton("استعادة نسخة").apply { setOnClickListener { importRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        backupActions.addView(coloredSecondaryButton("نسخ احتياطي مشفر", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply { setOnClickListener { exportRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+        backupActions.addView(coloredSecondaryButton("استعادة نسخة", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply { setOnClickListener { importRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f))
         content.addView(backupActions, matchWrap())
         content.addView(TextView(this).apply {
             text = "عدد المستلمين: ${store.count()}"
@@ -558,10 +558,10 @@ class MainActivity : Activity() {
                 } catch (error: Exception) { nameInput.error = error.localizedMessage ?: "تعذر حفظ بيانات المستلم" }
             }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
-        formActions.addView(secondaryButton("إلغاء").apply { setOnClickListener { showRecipientRegistryScreen() } }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        formActions.addView(coloredSecondaryButton("إلغاء", "#EF5350", "#C62828", "#A51F1F", Color.WHITE).apply { setOnClickListener { showRecipientRegistryScreen() } }, LinearLayout.LayoutParams(0, dp(48), 1f))
         content.addView(formActions, matchWrap())
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val listToggle = secondaryButton("إظهار قائمة المستلمين")
+        val listToggle = coloredSecondaryButton("إظهار قائمة المستلمين", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         content.addView(listToggle, matchWrap())
         list.visibility = View.GONE
         listToggle.setOnClickListener {
@@ -796,6 +796,25 @@ class MainActivity : Activity() {
             cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(185, 201, 224))
         }
         elevation = dp(3).toFloat(); minHeight = dp(44)
+    }
+
+    private fun coloredSecondaryButton(
+        text: String,
+        topColor: String,
+        bottomColor: String,
+        strokeColor: String,
+        textColor: Int
+    ) = secondaryButton(text).apply {
+        setTextColor(textColor)
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor(topColor), Color.parseColor(bottomColor))
+        ).apply {
+            cornerRadius = dp(15).toFloat()
+            setStroke(dp(1), Color.parseColor(strokeColor))
+        }
+        elevation = dp(3).toFloat()
+        minHeight = dp(44)
     }
 
     private fun roundedInputBackground() = GradientDrawable().apply {
