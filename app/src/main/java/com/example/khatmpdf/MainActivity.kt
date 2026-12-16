@@ -939,7 +939,7 @@ class MainActivity : Activity() {
                             updateProcessing(pageBase, "تجهيز الصفحة ${index + 1} من ${renderer.pageCount}...")
                             val page = renderer.openPage(index)
                             try {
-                                val bitmap = renderForensicPage(page, 2400)
+                                val bitmap = renderForensicPage(page, 2000)
                                 try {
                                     pagesChecked++
                                     updateProcessing(pageBase, "تحليل البصمة في الصفحة ${index + 1}...")
@@ -956,7 +956,7 @@ class MainActivity : Activity() {
                     } finally { renderer.close(); pfd.close() }
                 } else {
                     updateProcessing(8, if (croppedScreenshot) "قراءة لقطة الشاشة..." else "قراءة الصورة...")
-                    val bitmap = decodeImageBitmap(uri, 2400)
+                    val bitmap = decodeImageBitmap(uri, imageProcessingMaxDimension())
                         ?: throw IllegalStateException("تعذر قراءة الصورة")
                     try {
                         pagesChecked = 1
