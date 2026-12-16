@@ -55,7 +55,7 @@ internal object ForensicSpatialEngine {
     }
 
     fun extract(source: Bitmap): ScanResult? {
-        if (source.width < 205 || source.height < 205) return null
+        if (source.width < 64 || source.height < 64) return null
         // A bounded working copy keeps the search practical on phones with modest RAM.
         val searchBitmap = if (max(source.width, source.height) > 1200) {
             val largest = max(source.width, source.height).toFloat()
@@ -75,9 +75,17 @@ internal object ForensicSpatialEngine {
         val pixels = IntArray(searchBitmap.width * searchBitmap.height)
         searchBitmap.getPixels(pixels, 0, searchBitmap.width, 0, 0, searchBitmap.width, searchBitmap.height)
         try {
-            val sizes = listOf(256, 224, 288, 205, 307)
-            // Finer candidate spacing reduces alignment misses in screenshot crops.
-            val step = if (max(searchBitmap.width, searchBitmap.height) <= 640) 2 else 8
+            // The marker is embedded as a 256px tile before any later resize.
+            // Search at the corresponding tile size after our bounded working resize.
+            val resizeScale = searchBitmap.width.toFloat() / source.width.toFloat()
+            val expectedTile = (TILE * resizeScale).roundToInt().coerceAtLeast(64)
+            val sizes = listOf(
+                expectedTile,
+                (expectedTile * 0.8f).roundToInt(),
+                (expectedTile * 1.2f).roundToInt()
+            ).filter { it >= 64 }.distinct()
+            // Smaller tiles need denser alignment sampling because each pixel matters more.
+            val step = max(1, expectedTile / 32)
             for (tileSize in sizes) {
                 if (tileSize > searchBitmap.width || tileSize > searchBitmap.height) continue
                 val maxX = searchBitmap.width - tileSize
