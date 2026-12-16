@@ -1,0 +1,82 @@
+package com.example.khatmpdf
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class ForensicSpatialEngineTest {
+    @Test
+    fun embedsAndExtractsRecipientIdFromFlattenedImage() {
+        val source = texturedBitmap(256, 256)
+        val marked = ForensicSpatialEngine.embed(source, "K7M4P9X2")
+        try {
+            val result = ForensicSpatialEngine.extract(marked)
+            assertNotNull(result)
+            assertEquals("K7M4P9X2", result!!.recipientId)
+        } finally {
+            marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun anIntactCroppedSpatialCellRemainsReadable() {
+        val source = texturedBitmap(512, 512)
+        val marked = ForensicSpatialEngine.embed(source, "A1B2C3D4")
+        val crop = Bitmap.createBitmap(marked, 256, 256, 256, 256)
+        try {
+            val result = ForensicSpatialEngine.extract(crop)
+            assertNotNull(result)
+            assertEquals("A1B2C3D4", result!!.recipientId)
+        } finally {
+            crop.recycle()
+            marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun resizedSpatialCellAtOnePointTwoScaleIsReadable() {
+        val source = texturedBitmap(256, 256)
+        val marked = ForensicSpatialEngine.embed(source, "ZZZZZZZZ")
+        val resized = Bitmap.createScaledBitmap(marked, 307, 307, true)
+        try {
+            val result = ForensicSpatialEngine.extract(resized)
+            assertNotNull(result)
+            assertEquals("ZZZZZZZZ", result!!.recipientId)
+        } finally {
+            resized.recycle()
+            marked.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun unmarkedImageDoesNotProduceRecipientMatch() {
+        val source = texturedBitmap(256, 256)
+        try {
+            assertNull(ForensicSpatialEngine.extract(source))
+        } finally {
+            source.recycle()
+        }
+    }
+
+    private fun texturedBitmap(width: Int, height: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val value = 90 + ((x * 3 + y * 5 + (x * y) % 13) % 70)
+                bitmap.setPixel(x, y, android.graphics.Color.rgb(value, value, value))
+            }
+        }
+        return bitmap
+    }
+}
