@@ -57,7 +57,7 @@ internal object ForensicSpatialEngine {
     }
 
     fun extract(source: Bitmap): ScanResult? {
-        if (source.width < TILE || source.height < TILE) return null
+        if (source.width < 205 || source.height < 205) return null
         // A bounded working copy keeps the search practical on phones with modest RAM.
         val searchBitmap = if (max(source.width, source.height) > 1200) {
             val scale = 1200f / max(source.width, source.height)
@@ -109,12 +109,17 @@ internal object ForensicSpatialEngine {
     }
 
     private fun tilePositions(width: Int, height: Int): List<Pair<Int, Int>> {
-        val xs = (0..(width - TILE) step TILE_STEP).toMutableSet()
-        val ys = (0..(height - TILE) step TILE_STEP).toMutableSet()
-        xs.add(width - TILE)
-        ys.add(height - TILE)
+        // Non-overlapping cells prevent adjacent copies from cancelling one another.
         return buildList {
-            ys.forEach { y -> xs.forEach { x -> add(x to y) } }
+            var y = 0
+            while (y + TILE <= height) {
+                var x = 0
+                while (x + TILE <= width) {
+                    add(x to y)
+                    x += TILE
+                }
+                y += TILE
+            }
         }
     }
 
