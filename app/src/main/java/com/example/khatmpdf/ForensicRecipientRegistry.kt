@@ -21,7 +21,7 @@ internal class ForensicRecipientRegistry(context: Context) {
         val normalized = normalizeName(name)
         require(normalized.isNotEmpty()) { "أدخل اسم المستلم" }
         val records = readRecords()
-        require(records.values().none { it.name.equals(normalized, ignoreCase = true) }) {
+        require(records.values.none { it.name.equals(normalized, ignoreCase = true) }) {
             "اسم المستلم مسجل مسبقاً"
         }
         val retired = readRetiredIds()
