@@ -14,7 +14,6 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Bundle
@@ -48,9 +47,14 @@ import android.widget.Toast
 import java.util.concurrent.Executors
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
@@ -1224,47 +1228,88 @@ class MainActivity : Activity() {
             return
         }
         generateButton.isEnabled = false
-        status.text = "جارٍ تسطيح صفحات PDF عند 300 DPI وزرع البصمة..."
+        status.text = "جارٍ إضافة طبقة بصمة شفافة مع الحفاظ على محتوى PDF..."
         executor.execute {
             var sourcePfd: ParcelFileDescriptor? = null
             var renderer: PdfRenderer? = null
-            val document = PdfDocument()
+            var sourceCopy: File? = null
             var outputFile: File? = null
+            var pdfDocument: PDDocument? = null
             try {
-                sourcePfd = contentResolver.openFileDescriptor(sourceUri, "r")
-                    ?: throw IllegalStateException("تعذر فتح ملف PDF")
+                sourceCopy = File(cacheDir, "source_\${System.currentTimeMillis()}.pdf")
+                contentResolver.openInputStream(sourceUri)?.use { input ->
+                    FileOutputStream(sourceCopy!!).use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("تعذر قراءة ملف PDF الأصلي")
+
+                sourcePfd = ParcelFileDescriptor.open(sourceCopy, ParcelFileDescriptor.MODE_READ_ONLY)
                 renderer = PdfRenderer(sourcePfd)
                 if (renderer.pageCount == 0) throw IllegalStateException("ملف PDF لا يحتوي على صفحات")
+
+                PDFBoxResourceLoader.init(applicationContext)
+                pdfDocument = PDDocument.load(sourceCopy)
+                if (pdfDocument.numberOfPages != renderer.pageCount) {
+                    throw IllegalStateException("تعذر مطابقة صفحات PDF بين محركي القراءة")
+                }
+
                 for (index in 0 until renderer.pageCount) {
+                    val pdfPage = pdfDocument.getPage(index)
+                    val rotation = ((pdfPage.rotation % 360) + 360) % 360
+                    if (rotation != 0) {
+                        throw IllegalStateException(
+                            "الصفحة \${index + 1} مدوّرة بزاوية \${rotation}°. أوقفنا الحماية لتجنب وضع البصمة في موضع خاطئ."
+                        )
+                    }
+                    val mediaBox = pdfPage.mediaBox
                     val page = renderer.openPage(index)
                     var originalBitmap: Bitmap? = null
                     var markedBitmap: Bitmap? = null
+                    var overlayBitmap: Bitmap? = null
                     try {
-                        originalBitmap = renderForensicPage(page, 4000)
+                        // 2000px bounds memory use while retaining enough spatial detail for the marker.
+                        originalBitmap = renderForensicPage(page, 2000)
                         markedBitmap = ForensicSpatialEngine.embed(originalBitmap, recipientId)
-                        val pageInfo = PdfDocument.PageInfo.Builder(
-                            page.width, page.height, index + 1
-                        ).create()
-                        val outputPage = document.startPage(pageInfo)
-                        outputPage.canvas.drawBitmap(
-                            markedBitmap!!,
-                            null,
-                            android.graphics.Rect(0, 0, page.width, page.height),
-                            android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+                        overlayBitmap = Bitmap.createBitmap(
+                            markedBitmap.width, markedBitmap.height, Bitmap.Config.ARGB_8888
                         )
-                        document.finishPage(outputPage)
+                        overlayBitmap.eraseColor(Color.TRANSPARENT)
+                        for (y in 0 until markedBitmap.height) {
+                            for (x in 0 until markedBitmap.width) {
+                                val before = originalBitmap.getPixel(x, y)
+                                val after = markedBitmap.getPixel(x, y)
+                                if (before != after) {
+                                    overlayBitmap.setPixel(x, y, after or (0xFF shl 24))
+                                }
+                            }
+                        }
+                        val pngBytes = ByteArrayOutputStream().use { stream ->
+                            if (!overlayBitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                                throw IllegalStateException("تعذر إنشاء طبقة البصمة للصفحة \${index + 1}")
+                            }
+                            stream.toByteArray()
+                        }
+                        val image = PDImageXObject.createFromByteArray(
+                            pdfDocument, pngBytes, "forensic-overlay-\${index + 1}"
+                        )
+                        PDPageContentStream(
+                            pdfDocument, pdfPage, PDPageContentStream.AppendMode.APPEND, true, true
+                        ).use { content ->
+                            content.drawImage(image, 0f, 0f, mediaBox.width, mediaBox.height)
+                        }
                     } finally {
-                        originalBitmap?.recycle()
+                        overlayBitmap?.recycle()
                         markedBitmap?.recycle()
+                        originalBitmap?.recycle()
                         page.close()
                     }
                 }
-                val generatedFile = File(cacheDir, "protected_${System.currentTimeMillis()}.pdf")
-                outputFile = generatedFile
-                FileOutputStream(generatedFile).use { document.writeTo(it) }
-                document.close()
 
-                // Reopen the flattened output and verify every page at the same 300-DPI raster scale.
+                val generatedFile = File(cacheDir, "protected_\${System.currentTimeMillis()}.pdf")
+                outputFile = generatedFile
+                pdfDocument.save(generatedFile)
+                pdfDocument.close()
+                pdfDocument = null
+
+                // Verify the saved PDF by rendering every page and extracting the same recipient ID.
                 val verifyPfd = ParcelFileDescriptor.open(generatedFile, ParcelFileDescriptor.MODE_READ_ONLY)
                 val verifyRenderer = PdfRenderer(verifyPfd)
                 try {
@@ -1274,11 +1319,11 @@ class MainActivity : Activity() {
                     for (index in 0 until verifyRenderer.pageCount) {
                         val page = verifyRenderer.openPage(index)
                         try {
-                            val bitmap = renderForensicPage(page, 4000)
+                            val bitmap = renderForensicPage(page, 2000)
                             try {
                                 val extracted = ForensicSpatialEngine.extract(bitmap)
                                 if (extracted?.recipientId != recipientId) {
-                                    throw IllegalStateException("فشل التحقق من البصمة في الصفحة ${index + 1}")
+                                    throw IllegalStateException("فشل التحقق من البصمة في الصفحة \${index + 1}")
                                 }
                             } finally { bitmap.recycle() }
                         } finally { page.close() }
@@ -1287,17 +1332,18 @@ class MainActivity : Activity() {
                     verifyRenderer.close()
                     verifyPfd.close()
                 }
+
                 val resultUri = FileProvider.getUriForFile(
                     this, "$packageName.fileprovider", generatedFile
                 )
                 runOnUiThread {
                     generateButton.isEnabled = true
                     outputUri = resultUri
-                    status.text = "نجحت حماية جميع الصفحات والتحقق منها عند 300 DPI"
+                    status.text = "نجحت إضافة البصمة والتحقق منها مع إبقاء طبقة PDF الأصلية"
                     shareOutput()
                 }
             } catch (error: Exception) {
-                try { document.close() } catch (_: Exception) {}
+                try { pdfDocument?.close() } catch (_: Exception) {}
                 outputFile?.delete()
                 val message = error.localizedMessage ?: "خطأ غير معروف"
                 runOnUiThread {
@@ -1310,8 +1356,10 @@ class MainActivity : Activity() {
                         .show()
                 }
             } finally {
+                try { pdfDocument?.close() } catch (_: Exception) {}
                 try { renderer?.close() } catch (_: Exception) {}
                 try { sourcePfd?.close() } catch (_: Exception) {}
+                sourceCopy?.delete()
             }
         }
     }
