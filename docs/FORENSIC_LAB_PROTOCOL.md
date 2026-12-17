@@ -113,3 +113,18 @@ A follow-up test-only pass now adds:
 The crop placements are randomized synthetic fixtures, not user photographs. Offsets are currently block-aligned and constrained to a small 0..3 block search window; this does not test arbitrary sub-block crop phase, rotation, perspective, or unknown scale. The resize is nearest-neighbour, not a phone screenshot pipeline. The control set is intentionally small and is not a statistically representative false-positive study. Exact matches and bit agreement are reported as observations only; the evidence score is not confidence.
 
 This pass still does not test real JPEG encoding, screenshots from Android, PDF rendering, social-media recompression, or physical-device capture. No production code, payload, CRC, FEC, registry, license, backup, or app UI is changed.
+
+## Sub-block crop phase and expanded negative controls
+
+The next randomized synthetic pass adds:
+- crop boundaries deliberately placed inside 8x8 carrier blocks using non-zero pixel offsets;
+- a separate phase search that tests pixel offsets across the transformed carrier-cell width, reconstructing only complete observed cells onto the canonical grid;
+- paired crop-only and nearest-neighbour crop-plus-resize fixtures for two offset configurations per candidate;
+- 32 deterministic unmarked synthetic controls per candidate, each passed through the same block-placement search used by the earlier marked-crop pass;
+- reporting of exact payload matches, controls with at least 56/64 bit agreement, and maximum bit agreement.
+
+The sub-block phase test constrains the canonical block-origin range to a small envelope based on the generated fixture coordinates; it is a controlled synchronization experiment, not a fully blind search over all possible image geometry. Phase hypotheses are sampled at two-pixel increments, so this is not yet a subpixel-accurate estimator. The resized fixtures use nearest-neighbour resampling and are not screenshots or JPEG encodes.
+
+The 32 controls per candidate remain synthetic and deliberately simple. They are an expanded negative-control smoke test, not a representative natural-image corpus and not a statistically validated false-positive rate. A zero exact-match count does not establish zero operational false positives.
+
+No real-world screenshot, actual JPEG codec, PDF renderer, social-media pipeline, or physical device is tested in this pass. The candidates remain test-only; no app production code, payload format, CRC, FEC, registry, licensing, backup, or UI is modified.
