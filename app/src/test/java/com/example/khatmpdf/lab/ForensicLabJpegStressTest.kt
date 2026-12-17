@@ -3,7 +3,6 @@ package com.example.khatmpdf.lab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
@@ -97,7 +96,7 @@ class ForensicLabJpegStressTest {
                     "exactPayloadMatches=$exactMatches agreementsAtLeast56=$agreementsAtLeast56 " +
                     "maximumBitAgreement=$maximumAgreement/64"
             )
-            assertEquals(32, 32)
+            assertTrue(maximumAgreement in 0..64)
         }
     }
 
