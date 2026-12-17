@@ -105,7 +105,9 @@ class ForensicLabRandomizedSynchronizationTest {
     fun subBlockCropOffsetsAndResizesAreReportedWithPixelPhaseSearch() {
         val cases = listOf(
             Triple(1 to 2, 3 to 5, "offset-a"),
-            Triple(2 to 1, 6 to 2, "offset-b")
+            Triple(2 to 1, 6 to 2, "offset-b"),
+            Triple(1 to 1, 1 to 7, "offset-c"),
+            Triple(2 to 2, 7 to 4, "offset-d")
         )
         val source = ForensicLabImage.deterministic(320, 240, seed = 991)
         for (candidate in candidates) {
@@ -160,7 +162,7 @@ class ForensicLabRandomizedSynchronizationTest {
             var maximumAgreement = 0
             var agreementsAtLeast56 = 0
             for (index in 0 until controlCount) {
-                val unmarked = ForensicLabImage.deterministic(160, 120, seed = 500 + index)
+                val unmarked = if (index % 2 == 0) {\n                    ForensicLabImage.deterministic(160, 120, seed = 500 + index)\n                } else {\n                    ForensicLabImage.randomizedTexture(160, 120, seed = 900 + index)\n                }
                 val leftBlocks = random.nextInt(0, 4)
                 val topBlocks = random.nextInt(0, 4)
                 val crop = unmarked.crop(leftBlocks * 8, topBlocks * 8, 120, 90)
