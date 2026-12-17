@@ -123,7 +123,7 @@ The next randomized synthetic pass adds:
 - 32 deterministic unmarked synthetic controls per candidate, each passed through the same block-placement search used by the earlier marked-crop pass;
 - reporting of exact payload matches, controls with at least 56/64 bit agreement, and maximum bit agreement.
 
-The sub-block phase test constrains the canonical block-origin range to a small envelope based on the generated fixture coordinates; it is a controlled synchronization experiment, not a fully blind search over all possible image geometry. Phase hypotheses are sampled at two-pixel increments, so this is not yet a subpixel-accurate estimator. The resized fixtures use nearest-neighbour resampling and are not screenshots or JPEG encodes.
+The sub-block phase test constrains the canonical block-origin range to a small envelope based on the generated fixture coordinates; it is a controlled synchronization experiment, not a fully blind search over all possible image geometry. Phase hypotheses are sampled at one-pixel increments in the transformed image; fractional phase after resizing is still approximated and is not a subpixel-accurate estimator. The resized fixtures use nearest-neighbour resampling and are not screenshots or JPEG encodes.
 
 The 32 controls per candidate remain synthetic and deliberately simple. They are an expanded negative-control smoke test, not a representative natural-image corpus and not a statistically validated false-positive rate. A zero exact-match count does not establish zero operational false positives.
 
