@@ -51,8 +51,10 @@ internal object ForensicLabGeometrySearch {
             val phaseLimit = ceil(cellSize).toInt().coerceAtLeast(1)
             for (phaseY in 0 until phaseLimit step 4) {
                 for (phaseX in 0 until phaseLimit step 4) {
-                    val canonical = ForensicLabImage.deterministic(
-                        originalBlocksWide * 8, originalBlocksHigh * 8, seed = 997
+                    val canonical = ForensicLabImage(
+                        originalBlocksWide * 8,
+                        originalBlocksHigh * 8,
+                        IntArray(originalBlocksWide * 8 * originalBlocksHigh * 8) { 0xff808080.toInt() }
                     )
                     val pixels = canonical.pixels.copyOf()
                     var placed = 0
