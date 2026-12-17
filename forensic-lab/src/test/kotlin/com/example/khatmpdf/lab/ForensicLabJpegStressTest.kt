@@ -77,7 +77,17 @@ class ForensicLabJpegStressTest {
             val referencePipeline = ForensicLabJpegCodec.roundTrip(
                 source.crop(37, 29, 240, 180).resizeNearest(180, 135), 0.82f
             )
-            val extracted = candidate.extract(markedPipeline, payload.size)
+            val synchronized = ForensicLabAutoGeometrySearch.search(
+                image = markedPipeline,
+                candidate = candidate,
+                payloadSizeBytes = payload.size,
+                minCellSize = 5.5,
+                maxCellSize = 6.5,
+                cellSizeStep = 0.5,
+                maxOriginBlocksX = 6,
+                maxOriginBlocksY = 6
+            )
+            val extracted = synchronized.extraction
             val visual = ForensicLabMetrics.compare(referencePipeline, markedPipeline)
             println(
                 "FORENSIC_LAB_CROP_RESIZE_JPEG candidate=${candidate.name} " +
@@ -85,7 +95,10 @@ class ForensicLabJpegStressTest {
                     "exact=${extracted.payload.contentEquals(payload)} " +
                     "status=${if (extracted.payload.contentEquals(payload)) "PASS" else "FAIL"} " +
                     "MAE=${visual.meanAbsoluteError} PSNR_dB=${visual.peakSignalToNoiseRatioDb} " +
-                    "changedFraction=${visual.changedChannelFraction} maxDelta=${visual.maximumChannelDelta}"
+                    "changedFraction=${visual.changedChannelFraction} maxDelta=${visual.maximumChannelDelta} " +
+                    "grid=${synchronized.cellSize} phase=${synchronized.phaseX},${synchronized.phaseY} " +
+                    "origin=${synchronized.originBlockX},${synchronized.originBlockY} " +
+                    "score=${synchronized.evidenceScore} margin=${synchronized.scoreMargin}"
             )
             assertEquals(180, markedPipeline.width)
             assertEquals(135, markedPipeline.height)
