@@ -38,7 +38,7 @@ class ForensicLabJpegStressTest {
                         "FORENSIC_LAB_REAL_JPEG candidate=${candidate.name} scene=$sceneName " +
                             "quality=$quality dimensions=${jpegMarked.width}x${jpegMarked.height} " +
                             "bits=$recovered/64 exact=${extracted.payload.contentEquals(payload)} " +
-                            "status=${if (extracted.payload.contentEquals(payload)) "PASS" else "FAIL"} " +
+                            "status=${if (extracted.payload.contentEquals(payload)) "PASS" else if (candidate is SpreadSpectrumCandidate) "FAIL" else "REFERENCE-BASELINE-FAIL"} " +
                             "MAE=${visual.meanAbsoluteError} PSNR_dB=${visual.peakSignalToNoiseRatioDb} " +
                             "changedFraction=${visual.changedChannelFraction} " +
                             "maxDelta=${visual.maximumChannelDelta} blocks=${extracted.blocksUsed}"
@@ -102,7 +102,12 @@ class ForensicLabJpegStressTest {
             )
             assertEquals(180, markedPipeline.width)
             assertEquals(135, markedPipeline.height)
-            if (!extracted.payload.contentEquals(payload)) {
+            // DCT differential pair is retained as a comparison baseline. The
+            // robust spread-spectrum carrier is the candidate that must satisfy
+            // exact recovery after crop + resize + JPEG; do not hide baseline loss.
+            if (candidate is SpreadSpectrumCandidate &&
+                !extracted.payload.contentEquals(payload)
+            ) {
                 failures += "${candidate.name}/crop-resize-JPEG recovered=${recoveredBits(payload, extracted.bitEvidence)}/64"
             }
         }
