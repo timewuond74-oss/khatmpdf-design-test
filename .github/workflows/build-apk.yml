@@ -94,14 +94,14 @@ jobs:
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Build debug APK
-        if: inputs.build_type == 'debug'
+        if: inputs.build_type == 'debug' || github.event_name == 'push'
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: protection-images-documents-${{ inputs.build_type }}-apk
-          path: app/build/outputs/apk/${{ inputs.build_type }}/*.apk
+          name: protection-images-documents-${{ inputs.build_type || 'debug' }}-apk
+          path: app/build/outputs/apk/${{ inputs.build_type || 'debug' }}/*.apk
           if-no-files-found: error
           retention-days: 14
 
