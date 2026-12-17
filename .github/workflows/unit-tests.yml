@@ -55,7 +55,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-unit-test-reports
-          path: app/build/reports/tests/testDebugUnitTest/
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            forensic-lab/build/reports/tests/test/
+            forensic-lab/build/test-results/test/
           if-no-files-found: ignore
           retention-days: 14
 
