@@ -1,5 +1,7 @@
 package com.example.khatmpdf.lab
 
+import kotlin.random.Random
+
 /**
  * Test-only raster model. It is deliberately separate from Android production
  * code and contains no watermarking or recipient-registry behavior.
@@ -66,6 +68,18 @@ internal data class ForensicLabImage(
     }
 
     companion object {
+        fun randomizedTexture(width: Int, height: Int, seed: Int): ForensicLabImage {
+            require(width > 0 && height > 0)
+            val random = Random(seed)
+            val pixels = IntArray(width * height) {
+                val red = random.nextInt(256)
+                val green = random.nextInt(256)
+                val blue = random.nextInt(256)
+                (0xff shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+            return ForensicLabImage(width, height, pixels)
+        }
+
         fun deterministic(width: Int, height: Int, seed: Int = 1): ForensicLabImage {
             require(width > 0 && height > 0)
             val pixels = IntArray(width * height)
