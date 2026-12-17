@@ -13,6 +13,7 @@ internal interface ForensicLabCandidate {
     val name: String
     fun embed(image: ForensicLabImage, payload: ByteArray, strength: Double): ForensicLabImage
     fun extract(image: ForensicLabImage, payloadSizeBytes: Int): ForensicLabExtraction
+    fun extractIndexed(image: ForensicLabImage, payloadSizeBytes: Int, sourceBlockIndices: IntArray): ForensicLabExtraction
 }
 
 internal data class ForensicLabExtraction(
@@ -39,6 +40,15 @@ internal class DctDifferentialCandidate : ForensicLabCandidate {
         BlockDct.extract(image, payloadSizeBytes) { coeff, _ ->
             coeff[3][2] - coeff[2][3]
         }
+
+    override fun extractIndexed(
+        image: ForensicLabImage,
+        payloadSizeBytes: Int,
+        sourceBlockIndices: IntArray
+    ): ForensicLabExtraction =
+        BlockDct.extract(image, payloadSizeBytes, sourceBlockIndices) { coeff, _ ->
+            coeff[3][2] - coeff[2][3]
+        }
 }
 
 internal class SpreadSpectrumCandidate(private val seed: Int = 0x51A7) : ForensicLabCandidate {
@@ -60,13 +70,26 @@ internal class SpreadSpectrumCandidate(private val seed: Int = 0x51A7) : Forensi
 
     override fun extract(image: ForensicLabImage, payloadSizeBytes: Int): ForensicLabExtraction =
         BlockDct.extract(image, payloadSizeBytes) { coeff, blockIndex ->
-            var correlation = 0.0
-            for (i in carriers.indices) {
-                val (u, v) = carriers[i]
-                correlation += coeff[v][u] * pn(blockIndex, i)
-            }
-            correlation / sqrt(carriers.size.toDouble())
+            correlation(coeff, blockIndex)
         }
+
+    override fun extractIndexed(
+        image: ForensicLabImage,
+        payloadSizeBytes: Int,
+        sourceBlockIndices: IntArray
+    ): ForensicLabExtraction =
+        BlockDct.extract(image, payloadSizeBytes, sourceBlockIndices) { coeff, blockIndex ->
+            correlation(coeff, blockIndex)
+        }
+
+    private fun correlation(coeff: Array<DoubleArray>, blockIndex: Int): Double {
+        var correlation = 0.0
+        for (i in carriers.indices) {
+            val (u, v) = carriers[i]
+            correlation += coeff[v][u] * pn(blockIndex, i)
+        }
+        return correlation / sqrt(carriers.size.toDouble())
+    }
 
     private fun pn(block: Int, carrier: Int): Double {
         var x = seed * 31 + block * 0x45d9f3b + carrier * 0x119de1f3
@@ -115,16 +138,28 @@ private object BlockDct {
         image: ForensicLabImage,
         payloadSizeBytes: Int,
         score: (Array<DoubleArray>, Int) -> Double
+    ): ForensicLabExtraction = extract(image, payloadSizeBytes, null, score)
+
+    fun extract(
+        image: ForensicLabImage,
+        payloadSizeBytes: Int,
+        sourceBlockIndices: IntArray?,
+        score: (Array<DoubleArray>, Int) -> Double
     ): ForensicLabExtraction {
         require(payloadSizeBytes > 0)
         val blocksWide = image.width / SIZE
         val blocksHigh = image.height / SIZE
         require(blocksWide > 0 && blocksHigh > 0) { "Image must contain at least one 8x8 block" }
+        val blockCount = blocksWide * blocksHigh
+        require(sourceBlockIndices == null || sourceBlockIndices.size == blockCount) {
+            "Source block index count must match sampled 8x8 blocks"
+        }
         val evidence = DoubleArray(payloadSizeBytes * 8)
         var blockIndex = 0
         for (by in 0 until blocksHigh) for (bx in 0 until blocksWide) {
             val coeff = forward(readLuma(image, bx * SIZE, by * SIZE))
-            evidence[blockIndex % evidence.size] += score(coeff, blockIndex)
+            val sourceIndex = sourceBlockIndices?.get(blockIndex) ?: blockIndex
+            evidence[sourceIndex % evidence.size] += score(coeff, sourceIndex)
             blockIndex++
         }
         val payload = ByteArray(payloadSizeBytes)
