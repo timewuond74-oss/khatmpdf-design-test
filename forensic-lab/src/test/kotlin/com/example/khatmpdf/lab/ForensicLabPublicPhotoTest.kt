@@ -3,6 +3,7 @@ package com.example.khatmpdf.lab
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -43,6 +44,12 @@ class ForensicLabPublicPhotoTest {
                         "status=${if (extracted.payload.contentEquals(payload)) "PASS" else "FAIL"}"
                 )
                 assertEquals(64, extracted.bitEvidence.size)
+                assertArrayEquals(
+                    "Direct JPEG photograph must recover the complete payload: " + candidate.name +
+                        ", quality=" + quality,
+                    payload,
+                    extracted.payload
+                )
                 if (!extracted.payload.contentEquals(payload)) {
                     failures += "${candidate.name}/public-photo/JPEG-$quality bits=$bits/64"
                 }
