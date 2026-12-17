@@ -64,14 +64,14 @@ jobs:
       - name: Download public-domain JPEG test fixture
         run: |
           set -euo pipefail
-          mkdir -p app/src/test/resources/forensic-lab
-          curl --fail --location --retry 3 \\
-            https://upload.wikimedia.org/wikipedia/commons/b/b8/Landscape_picture.JPG \\
-            --output app/src/test/resources/forensic-lab/Landscape_picture.JPG
-          echo 'a4497b15c39457c4bac83f960a0de8b6de7c252e  app/src/test/resources/forensic-lab/Landscape_picture.JPG' | sha1sum --check
+          mkdir -p forensic-lab/src/test/resources/forensic-lab
+          curl --fail --location --retry 3
+            https://upload.wikimedia.org/wikipedia/commons/b/b8/Landscape_picture.JPG
+            --output forensic-lab/src/test/resources/forensic-lab/Landscape_picture.JPG
+          echo 'a4497b15c39457c4bac83f960a0de8b6de7c252e  forensic-lab/src/test/resources/forensic-lab/Landscape_picture.JPG' | sha1sum --check
 
       - name: Run isolated JVM unit tests
-        run: gradle --no-daemon :app:testDebugUnitTest
+        run: gradle --no-daemon :forensic-lab:test :app:testDebugUnitTest
 
       - name: Build release APK
         if: inputs.build_type == 'release'
