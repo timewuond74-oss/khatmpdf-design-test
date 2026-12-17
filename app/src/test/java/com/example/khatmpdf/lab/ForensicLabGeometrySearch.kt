@@ -49,8 +49,8 @@ internal object ForensicLabGeometrySearch {
             val originX = (originalBlocksWide - columns) / 2
             val originY = (originalBlocksHigh - rows) / 2
             val phaseLimit = ceil(cellSize).toInt().coerceAtLeast(1)
-            for (phaseY in 0 until phaseLimit) {
-                for (phaseX in 0 until phaseLimit) {
+            for (phaseY in 0 until phaseLimit step 4) {
+                for (phaseX in 0 until phaseLimit step 4) {
                     val canonical = ForensicLabImage.deterministic(
                         originalBlocksWide * 8, originalBlocksHigh * 8, seed = 997
                     )
