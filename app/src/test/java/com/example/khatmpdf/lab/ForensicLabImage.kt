@@ -1,10 +1,5 @@
 package com.example.khatmpdf.lab
 
-import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import javax.imageio.ImageIO
-
 /**
  * Test-only raster model. It is deliberately separate from Android production
  * code and contains no watermarking or recipient-registry behavior.
@@ -48,35 +43,26 @@ internal data class ForensicLabImage(
         return ForensicLabImage(newWidth, newHeight, output)
     }
 
-    /** JPEG round-trip used only to model lossy screenshot/share transformations. */
-    fun jpegRoundTrip(quality: Float): ForensicLabImage {
+    /**
+     * Deterministic scalar quantization approximation for a lossy pipeline.
+     * This is NOT a JPEG encoder and must not be reported as a JPEG test.
+     */
+    fun lossyQuantizationApproximation(quality: Float): ForensicLabImage {
         require(quality in 0f..1f)
-        val source = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
-        source.setRGB(0, 0, width, height, pixels, 0, width)
-
-        val writer = ImageIO.getImageWritersByFormatName("jpeg").asSequence().firstOrNull()
-            ?: error("JDK JPEG writer is unavailable")
-        val bytes = ByteArrayOutputStream()
-        val output = ImageIO.createImageOutputStream(bytes)
-        try {
-            writer.output = output
-            val params = writer.defaultWriteParam
-            if (params.canWriteCompressed()) {
-                params.compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
-                params.compressionQuality = quality
+        val step = (1 + ((1f - quality) * 31f).toInt()).coerceAtLeast(1)
+        val output = IntArray(pixels.size)
+        for (index in pixels.indices) {
+            val argb = pixels[index]
+            fun quantize(shift: Int): Int {
+                val channel = (argb ushr shift) and 0xff
+                return (((channel + step / 2) / step) * step).coerceIn(0, 255)
             }
-            writer.write(null, javax.imageio.IIOImage(source, null, null), params)
-            output.flush()
-        } finally {
-            writer.dispose()
-            output.close()
+            output[index] = (0xff shl 24) or
+                (quantize(16) shl 16) or
+                (quantize(8) shl 8) or
+                quantize(0)
         }
-
-        val decoded = ImageIO.read(ByteArrayInputStream(bytes.toByteArray()))
-            ?: error("JPEG round-trip could not be decoded")
-        val result = IntArray(width * height)
-        decoded.getRGB(0, 0, width, height, result, 0, width)
-        return ForensicLabImage(width, height, result)
+        return ForensicLabImage(width, height, output)
     }
 
     companion object {
