@@ -162,7 +162,11 @@ class ForensicLabRandomizedSynchronizationTest {
             var maximumAgreement = 0
             var agreementsAtLeast56 = 0
             for (index in 0 until controlCount) {
-                val unmarked = if (index % 2 == 0) {\n                    ForensicLabImage.deterministic(160, 120, seed = 500 + index)\n                } else {\n                    ForensicLabImage.randomizedTexture(160, 120, seed = 900 + index)\n                }
+                val unmarked = if (index % 2 == 0) {
+                    ForensicLabImage.deterministic(160, 120, seed = 500 + index)
+                } else {
+                    ForensicLabImage.randomizedTexture(160, 120, seed = 900 + index)
+                }
                 val leftBlocks = random.nextInt(0, 4)
                 val topBlocks = random.nextInt(0, 4)
                 val crop = unmarked.crop(leftBlocks * 8, topBlocks * 8, 120, 90)
