@@ -1,0 +1,138 @@
+package com.example.khatmpdf
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Raster PDF adapter for the app's current DCT carrier.
+ * Every source page is rendered, marked, and written back as a page-sized image.
+ * The resulting PDF keeps page dimensions but not selectable text/vector objects.
+ */
+internal class ForensicPdfProductionEngine(
+    private val bitmapEngine: ForensicBitmapProductionEngine
+) {
+    data class PdfScanSummary(
+        val pagesScanned: Int,
+        val recipientId: String?,
+        val reason: String,
+        val diagnostic: String? = null
+    )
+
+    fun protectPdf(
+        source: ParcelFileDescriptor,
+        outputFile: File,
+        recipientId: String,
+        cancellation: ForensicCancellationToken,
+        onProgress: (ForensicProgress) -> Unit = {}
+    ): Int {
+        val renderer = PdfRenderer(source)
+        val document = PdfDocument()
+        try {
+            require(renderer.pageCount > 0) { "ملف PDF لا يحتوي على صفحات" }
+            outputFile.parentFile?.mkdirs()
+            FileOutputStream(outputFile).use { stream ->
+                for (index in 0 until renderer.pageCount) {
+                    cancellation.throwIfCancelled()
+                    val page = renderer.openPage(index)
+                    var sourceBitmap: Bitmap? = null
+                    var markedBitmap: Bitmap? = null
+                    try {
+                        val scale = renderScale(page.width, page.height)
+                        val bitmapWidth = (page.width * scale).toInt().coerceAtLeast(8)
+                        val bitmapHeight = (page.height * scale).toInt().coerceAtLeast(8)
+                        sourceBitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+                        sourceBitmap!!.eraseColor(android.graphics.Color.WHITE)
+                        page.render(sourceBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        onProgress(ForensicProgress(
+                            ForensicScanStage.LOCAL_EVIDENCE_ANALYSIS,
+                            (index * 100 / renderer.pageCount).coerceAtMost(94),
+                            detail = "زرع معرف المستلم في الصفحة ${index + 1} من ${renderer.pageCount}"
+                        ))
+                        markedBitmap = bitmapEngine.embedImage(sourceBitmap!!, recipientId, cancellation) { p ->
+                            val pageBase = index * 100 / renderer.pageCount
+                            val withinPage = p.percent / renderer.pageCount
+                            onProgress(ForensicProgress(p.stage, (pageBase + withinPage).coerceAtMost(99), detail = "الصفحة ${index + 1}: ${p.detail ?: p.stage.name}"))
+                        }
+                        val pageInfo = PdfDocument.PageInfo.Builder(page.width, page.height, index + 1).create()
+                        val outputPage = document.startPage(pageInfo)
+                        outputPage.canvas.drawBitmap(markedBitmap!!, null, Rect(0, 0, page.width, page.height), null)
+                        document.finishPage(outputPage)
+                    } finally {
+                        markedBitmap?.recycle()
+                        sourceBitmap?.recycle()
+                        page.close()
+                    }
+                }
+                cancellation.throwIfCancelled()
+                document.writeTo(stream)
+            }
+            onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "اكتمل إنشاء PDF المحمي"))
+            return renderer.pageCount
+        } finally {
+            document.close()
+            renderer.close()
+        }
+    }
+
+    fun inspectPdf(
+        source: ParcelFileDescriptor,
+        cancellation: ForensicCancellationToken,
+        onProgress: (ForensicProgress) -> Unit = {}
+    ): PdfScanSummary {
+        val renderer = PdfRenderer(source)
+        try {
+            require(renderer.pageCount > 0) { "ملف PDF لا يحتوي على صفحات" }
+            var pagesScanned = 0
+            val matches = linkedSetOf<String>()
+            val diagnostics = mutableListOf<String>()
+            for (index in 0 until renderer.pageCount) {
+                cancellation.throwIfCancelled()
+                val page = renderer.openPage(index)
+                var bitmap: Bitmap? = null
+                try {
+                    val scale = renderScale(page.width, page.height)
+                    bitmap = Bitmap.createBitmap(
+                        (page.width * scale).toInt().coerceAtLeast(8),
+                        (page.height * scale).toInt().coerceAtLeast(8),
+                        Bitmap.Config.ARGB_8888
+                    )
+                    bitmap!!.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    val result = bitmapEngine.inspectImage(bitmap!!, cancellation) { p ->
+                        val percent = ((index + p.percent / 100.0) * 100 / renderer.pageCount).toInt().coerceIn(0, 99)
+                        onProgress(ForensicProgress(p.stage, percent, detail = "فحص الصفحة ${index + 1}/${renderer.pageCount}: ${p.detail ?: p.stage.name}"))
+                    }
+                    pagesScanned++
+                    result.recipientId?.let { matches.add(it) }
+                    if (result.status != ForensicScanStatus.MATCH) diagnostics.add("صفحة ${index + 1}: ${result.reason ?: result.status.name}")
+                } finally {
+                    bitmap?.recycle()
+                    page.close()
+                }
+            }
+            onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "اكتمل فحص جميع الصفحات"))
+            return when {
+                matches.size == 1 -> PdfScanSummary(pagesScanned, matches.first(), "تم العثور على معرف موثق في صفحات PDF.", diagnostics.take(3).joinToString("؛ ").ifBlank { null })
+                matches.size > 1 -> PdfScanSummary(pagesScanned, null, "عُثر على أكثر من معرف داخل المستند؛ لم يتم اختيار مستلم واحد.", matches.joinToString("، "))
+                else -> PdfScanSummary(pagesScanned, null, "لم تنتج أي صفحة حمولة تجتاز التحقق FEC وCRC.", diagnostics.take(3).joinToString("؛ ").ifBlank { "لم يظهر دليل صالح في الصفحات المفحوصة" })
+            }
+        } finally {
+            renderer.close()
+        }
+    }
+
+    private fun renderScale(width: Int, height: Int): Double {
+        val heapBytes = Runtime.getRuntime().maxMemory().toDouble()
+        val pixelBudget = (heapBytes * 0.16 / 4.0).coerceAtLeast(1.0)
+        val memoryScale = sqrt(pixelBudget / (width.toDouble() * height.toDouble()))
+        val dimensionScale = 3600.0 / maxOf(width, height).toDouble()
+        return min(2.25, min(memoryScale, dimensionScale)).coerceAtLeast(1.0)
+    }
+}
