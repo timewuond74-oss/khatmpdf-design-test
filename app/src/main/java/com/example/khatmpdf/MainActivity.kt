@@ -755,22 +755,7 @@ class MainActivity : Activity() {
         setPadding(dp(3), dp(4), dp(3), dp(8))
     }
 
-    private fun compactFullWidthButtonOnAttach(button: Button): Button {
-        button.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(view: View) {
-                val params = view.layoutParams
-                if (params is LinearLayout.LayoutParams && params.width == -1) {
-                    params.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                    params.gravity = Gravity.CENTER_HORIZONTAL
-                    view.layoutParams = params
-                }
-            }
-            override fun onViewDetachedFromWindow(view: View) {}
-        })
-        return button
-    }
-
-    private fun primaryButton(text: String) = compactFullWidthButtonOnAttach(Button(this).apply {
+    private fun primaryButton(text: String) = Button(this).apply {
         this.text = text; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; isAllCaps = false; setTextColor(Color.WHITE)
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(76, 142, 255), Color.rgb(25, 83, 205))).apply {
             cornerRadius = dp(16).toFloat(); setStroke(dp(1), Color.rgb(22, 73, 180))
@@ -778,12 +763,12 @@ class MainActivity : Activity() {
         elevation = dp(5).toFloat(); minHeight = dp(50)
     })
 
-    private fun secondaryButton(text: String) = compactFullWidthButtonOnAttach(Button(this).apply {
+    private fun secondaryButton(text: String) = Button(this).apply {
         this.text = text; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; isAllCaps = false; setTextColor(Color.rgb(27, 42, 72))
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(250, 252, 255), Color.rgb(211, 224, 243))).apply {
             cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(185, 201, 224))
         }
-        elevation = dp(3).toFloat(); minHeight = dp(44)
+        elevation = dp(3).toFloat(); minHeight = dp(48)
     })
 
     private fun coloredSecondaryButton(
