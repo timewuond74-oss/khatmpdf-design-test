@@ -101,6 +101,89 @@ internal object ForensicLabGeometrySearch {
         )
     }
 
+    /**
+     * Searches pixel-phase hypotheses for crops whose edges cut through 8x8
+     * carrier blocks. The phase is measured in the transformed image; each
+     * accepted complete cell is resampled onto the canonical 8x8 lattice.
+     */
+    fun searchSubBlockPlacement(
+        image: ForensicLabImage,
+        candidate: ForensicLabCandidate,
+        payloadSizeBytes: Int,
+        originalBlocksWide: Int = 40,
+        originalBlocksHigh: Int = 30,
+        cellSize: Double,
+        minOriginBlockX: Int = 1,
+        maxOriginBlockX: Int = 3,
+        minOriginBlockY: Int = 1,
+        maxOriginBlockY: Int = 3,
+        phaseStep: Int = 1
+    ): Result {
+        require(originalBlocksWide > 0 && originalBlocksHigh > 0)
+        require(cellSize > 0.0 && phaseStep > 0)
+        require(minOriginBlockX >= 0 && minOriginBlockY >= 0)
+        require(maxOriginBlockX >= minOriginBlockX && maxOriginBlockY >= minOriginBlockY)
+        val scored = ArrayList<Result>()
+        val canonicalWidth = originalBlocksWide * 8
+        val canonicalHeight = originalBlocksHigh * 8
+        var phaseY = 0
+        while (phaseY < ceil(cellSize).toInt()) {
+            var phaseX = 0
+            while (phaseX < ceil(cellSize).toInt()) {
+                val columns = ((image.width - phaseX) / cellSize).toInt()
+                    .coerceAtLeast(0).coerceAtMost(originalBlocksWide)
+                val rows = ((image.height - phaseY) / cellSize).toInt()
+                    .coerceAtLeast(0).coerceAtMost(originalBlocksHigh)
+                if (columns >= 4 && rows >= 4) {
+                    for (originY in minOriginBlockY..minOf(maxOriginBlockY, originalBlocksHigh - rows)) {
+                        for (originX in minOriginBlockX..minOf(maxOriginBlockX, originalBlocksWide - columns)) {
+                            val pixels = IntArray(canonicalWidth * canonicalHeight) { 0xff808080.toInt() }
+                            for (row in 0 until rows) {
+                                for (column in 0 until columns) {
+                                    val left = phaseX + (column * cellSize).roundToInt()
+                                    val top = phaseY + (row * cellSize).roundToInt()
+                                    val right = phaseX + ((column + 1) * cellSize).roundToInt()
+                                    val bottom = phaseY + ((row + 1) * cellSize).roundToInt()
+                                    if (right > image.width || bottom > image.height ||
+                                        right - left < 2 || bottom - top < 2
+                                    ) continue
+                                    val targetLeft = (originX + column) * 8
+                                    val targetTop = (originY + row) * 8
+                                    for (y in 0 until 8) {
+                                        val sourceY = top + (y * (bottom - top) / 8)
+                                            .coerceAtMost(bottom - top - 1)
+                                        for (x in 0 until 8) {
+                                            val sourceX = left + (x * (right - left) / 8)
+                                                .coerceAtMost(right - left - 1)
+                                            pixels[(targetTop + y) * canonicalWidth + targetLeft + x] =
+                                                image[sourceX, sourceY]
+                                        }
+                                    }
+                                }
+                            }
+                            val extraction = candidate.extract(
+                                ForensicLabImage(canonicalWidth, canonicalHeight, pixels),
+                                payloadSizeBytes
+                            )
+                            val score = extraction.bitEvidence.map { abs(it) }.average()
+                            scored += Result(
+                                extraction, cellSize, phaseX, phaseY, columns, rows,
+                                score, 0.0, originX, originY
+                            )
+                        }
+                    }
+                }
+                phaseX += phaseStep
+            }
+            phaseY += phaseStep
+        }
+        require(scored.isNotEmpty()) { "No usable sub-block placement hypotheses" }
+        val ordered = scored.sortedByDescending { it.evidenceScore }
+        return ordered.first().copy(
+            runnerUpScore = ordered.getOrNull(1)?.evidenceScore ?: 0.0
+        )
+    }
+
     fun searchCentered(
         image: ForensicLabImage,
         candidate: ForensicLabCandidate,
