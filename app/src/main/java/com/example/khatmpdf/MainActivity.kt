@@ -258,7 +258,7 @@ class MainActivity : Activity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(22))
+            setPadding(dp(16), dp(24), dp(16), dp(22))
         }
         scroll.addView(content)
 
@@ -296,9 +296,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(48)
         }
-        content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(48)))
+        content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(2) })
 
-        content.addView(sectionTitle("3. اسم المستلم"))
+        content.addView(sectionTitle("اسم المستلم"))
         watermarkText = EditText(this).apply {
             textSize = 17f
             setSingleLine(false)
@@ -552,21 +552,21 @@ class MainActivity : Activity() {
             list.addView(valueLabel("لا يوجد مستلمون حتى الآن. أضف مستلماً لإنشاء معرفه الثابت."))
         } else recipients.forEach { recipient ->
             val card = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
+                orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(8), dp(11), dp(8))
                 background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.rgb(220, 228, 239)) }
                 elevation = dp(2).toFloat()
             }
-            card.addView(TextView(this@MainActivity).apply { text = recipient.name; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(27, 42, 72)) })
+            card.addView(TextView(this@MainActivity).apply { text = recipient.name; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(27, 42, 72)) })
             card.addView(TextView(this@MainActivity).apply {
-                text = "المعرف: ${recipient.id}"; textSize = 18f; typeface = Typeface.MONOSPACE
-                setTextColor(Color.rgb(20, 90, 70)); setPadding(0, dp(5), 0, dp(5)); setTextIsSelectable(true)
+                text = "المعرف: ${recipient.id}"; textSize = 16f; typeface = Typeface.MONOSPACE
+                setTextColor(Color.rgb(20, 90, 70)); setPadding(0, dp(3), 0, dp(3)); setTextIsSelectable(true)
             })
             card.addView(TextView(this@MainActivity).apply {
                 text = "الهاتف: ${recipient.phone?.takeIf { it.isNotBlank() } ?: "غير مسجل"}"
-                textSize = 14f; setTextColor(Color.rgb(70, 82, 102)); setPadding(0, 0, 0, dp(8))
+                textSize = 13f; setTextColor(Color.rgb(70, 82, 102)); setPadding(0, 0, 0, dp(5))
             })
             val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            actions.addView(secondaryButton("تعديل").apply { setOnClickListener { showRecipientRegistryScreen(recipient) } }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
+            actions.addView(secondaryButton("تعديل").apply { setOnClickListener { showRecipientRegistryScreen(recipient) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
             actions.addView(secondaryButton("حذف").apply {
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity).setTitle("حذف المستلم")
@@ -638,7 +638,7 @@ class MainActivity : Activity() {
         }
         content.addView(selectedImageNameLabel)
         imagePreviewHint = valueLabel("")
-        content.addView(imagePreviewHint)
+        content.addView(imagePreviewHint, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(2) })
 
         content.addView(sectionTitle("3. اسم المستلم"))
         watermarkText = EditText(this).apply {
@@ -750,7 +750,7 @@ class MainActivity : Activity() {
         textSize = 16f
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(Color.rgb(27, 42, 72))
-        setPadding(dp(2), dp(12), dp(2), dp(7))
+        setPadding(dp(2), dp(5), dp(2), dp(4))
     }
 
     private fun valueLabel(text: String) = TextView(this).apply {
@@ -761,7 +761,7 @@ class MainActivity : Activity() {
     }
 
     private fun primaryButton(text: String) = Button(this).apply {
-        this.text = text; textSize = 14f; isAllCaps = false; setTextColor(Color.WHITE)
+        this.text = text; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; isAllCaps = false; setTextColor(Color.WHITE)
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(76, 142, 255), Color.rgb(25, 83, 205))).apply {
             cornerRadius = dp(16).toFloat(); setStroke(dp(1), Color.rgb(22, 73, 180))
         }
@@ -769,7 +769,7 @@ class MainActivity : Activity() {
     }
 
     private fun secondaryButton(text: String) = Button(this).apply {
-        this.text = text; textSize = 13f; isAllCaps = false; setTextColor(Color.rgb(27, 42, 72))
+        this.text = text; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; isAllCaps = false; setTextColor(Color.rgb(27, 42, 72))
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(250, 252, 255), Color.rgb(211, 224, 243))).apply {
             cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(185, 201, 224))
         }
