@@ -51,7 +51,9 @@ Run each candidate against the same deterministic fixtures and record:
 5. Combined crop + resize + quantization approximation.
 6. Unmarked control raster to check this fixed fixture does not trivially decode to the selected payload.
 
-The current JVM tests execute these cases and verify result shape and deterministic behavior. They do not yet produce statistically meaningful robustness rates, confidence calibration, or a false-positive rate. Do not interpret a single unmarked control as proof of zero false positives.
+The JVM comparison tests now print a per-candidate/per-transform report containing recovered-bit count, exact payload match, mean absolute bit evidence, block count, dimensions, MAE, PSNR, changed-channel fraction, and maximum channel delta. Visual metrics compare each transformed marked raster with the same transform applied to its unmarked source, so crop/resize geometry is accounted for.
+
+The unmarked-control pass uses 32 deterministic synthetic fixtures per candidate and reports exact payload matches plus the best bit agreement. This is a small engineering smoke-test corpus only: it is not representative, statistically powered, or suitable for claiming a false-positive rate. Evidence magnitudes are descriptive and are not calibrated confidence.
 
 ## Required reporting for the next evaluation pass
 
@@ -59,13 +61,13 @@ For every candidate/configuration record:
 - fixture and transform identifiers;
 - source/output dimensions and transform parameters;
 - MAE, PSNR, changed-channel fraction, and maximum channel delta;
-- recovered bit count and per-bit evidence distribution;
+- recovered bit count, exact payload match, mean absolute bit evidence, and per-bit evidence distribution;
 - number of candidate, usable, and damaged regions;
 - exact extraction status and elapsed time;
 - memory use where measurable;
 - false-positive results over a representative unmarked corpus.
 
-Confidence remains uncalibrated and must be null until evaluated against a representative held-out corpus. A matching byte sequence alone is not sufficient evidence to assign a recipient.
+Confidence remains uncalibrated; evidence magnitudes are descriptive only and must not be presented as probabilities. The 32 synthetic controls are not a representative held-out corpus. A matching byte sequence alone is not sufficient evidence to assign a recipient.
 
 ## Acceptance gates before production integration
 
