@@ -96,6 +96,8 @@ class ForensicLabRandomizedSynchronizationTest {
                     "controls=$controlCount exactPayloadMatches=$exactMatches " +
                     "maximumBitAgreement=$maximumAgreement/64"
             )
+            assertTrue("Unmarked placement search must not produce an exact payload: " + candidate.name, exactMatches == 0)
+            assertTrue("Unmarked placement search must remain below 56/64 agreement: " + candidate.name, maximumAgreement < 56)
             assertTrue(controlCount >= 4)
         }
     }
