@@ -263,7 +263,7 @@ class MainActivity : Activity() {
         scroll.addView(content)
 
         val pick = primaryButton("اختيار ملف PDF")
-        content.addView(pick, matchWrap())
+        content.addView(pick, buttonWrap())
         pick.setOnClickListener {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -317,7 +317,7 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable?) {}
         })
         generateButton = primaryButton("إنشاء ومشاركة PDF")
-        content.addView(generateButton, matchWrap())
+        content.addView(generateButton, buttonWrap())
         generateButton.setOnClickListener { prepareOutput() }
 
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -392,13 +392,13 @@ class MainActivity : Activity() {
         root.addView(images, matchWrap())
         images.setOnClickListener { buildImagesScreen() }
         val inspect = coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
-        root.addView(inspect, matchWrap())
+        root.addView(inspect, buttonWrap())
         inspect.setOnClickListener { showEnginePendingDialog() }
         val croppedScreenshotExtract = coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
-        root.addView(croppedScreenshotExtract, matchWrap())
+        root.addView(croppedScreenshotExtract, buttonWrap())
         croppedScreenshotExtract.setOnClickListener { showEnginePendingDialog() }
         val registry = coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
-        root.addView(registry, matchWrap())
+        root.addView(registry, buttonWrap())
         registry.setOnClickListener { showRecipientRegistryScreen() }
         setContentView(scroll)
     }
@@ -540,7 +540,7 @@ class MainActivity : Activity() {
         content.addView(formActions, matchWrap())
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val listToggle = coloredSecondaryButton("إظهار قائمة المستلمين", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
-        content.addView(listToggle, matchWrap())
+        content.addView(listToggle, buttonWrap())
         list.visibility = View.GONE
         listToggle.setOnClickListener {
             val showing = list.visibility != View.VISIBLE
@@ -659,7 +659,7 @@ class MainActivity : Activity() {
         })
 
         imageProtectButton = primaryButton("إنشاء ومشاركة الصورة")
-        content.addView(imageProtectButton, matchWrap())
+        content.addView(imageProtectButton, buttonWrap())
         imageProtectButton.setOnClickListener { prepareImagesOutput(imageSelectionStatus, imageProtectButton) }
 
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -815,6 +815,8 @@ class MainActivity : Activity() {
     private fun endProcessing() {
         runOnUiThread { processingDialog?.dismiss(); processingDialog = null; processingBar = null; processingLabel = null }
     }
+
+    private fun buttonWrap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER; bottomMargin = dp(8) }
 
     private fun matchWrap() = LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         bottomMargin = dp(8)
