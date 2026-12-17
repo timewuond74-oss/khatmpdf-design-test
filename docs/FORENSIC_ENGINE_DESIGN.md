@@ -108,3 +108,46 @@ Implemented on the isolated branch after design approval:
 This increment changes interfaces only. It does not add an embedding carrier, image/PDF extractor, screenshot localization algorithm, evidence classifier implementation, or UI integration. No recipient-ID codec, FEC, registry, license, backup, manifest permission, or storage behavior was changed.
 
 No Gradle build, unit tests, CI workflow, APK generation, or handset test was run for this increment. Interface compatibility and compilation remain unverified until a separately approved validation plan is executed.
+
+## 10. Approved adaptive hybrid extraction policy
+
+Decision: use the adaptive hybrid policy. This is the approved production design target; it is not a claim that production carrier or extraction implementations already exist.
+
+### 10.1 Signal roles
+- DCT Spread Spectrum is the primary embedding and extraction channel.
+- DCT Differential is the supporting channel. It is invoked only when the primary channel's evidence is incomplete, ambiguous, or fails payload verification.
+- Both channels carry evidence for the same existing eight-byte recipient payload. They must not create separate recipient IDs, payload formats, registries, or compatibility paths.
+- The existing payload codec, sevenfold FEC, CRC-16/CCITT-FALSE, recipient registry, and license behavior remain unchanged.
+
+### 10.2 Adaptive extraction sequence
+1. Perform the applicable geometric localization/synchronization.
+2. Run Spread Spectrum extraction first and retain its signed per-bit evidence, geometry hypothesis, usable-region counts, and diagnostic measurements.
+3. Evaluate the primary evidence using thresholds calibrated on marked and unmarked validation corpora. Do not invent fixed confidence percentages or infer confidence from raw correlation magnitude alone.
+4. If primary evidence is decisive and the decoded payload passes FEC and CRC, accept the verified payload without running Differential. Recipient lookup is performed only after payload verification.
+5. If primary evidence is weak, incomplete, geometrically ambiguous, or fails FEC/CRC, invoke Differential as the supporting extraction channel.
+6. Merge channel evidence only when both outputs refer to comparable geometry, block/region correspondence, and identical payload bit positions. Normalize and weight the per-bit evidence using calibration results; do not use unweighted voting or arbitrary constants.
+7. If the channels are not geometrically comparable, do not merge them. Evaluate each candidate independently under the calibrated acceptance policy.
+8. Run FEC and CRC on the resulting candidate. A recipient ID and registry name may be exposed only after the payload passes integrity validation and the ID resolves in the retained registry. Otherwise return NO_MATCH or INSUFFICIENT_EVIDENCE with a diagnostic reason.
+
+### 10.3 Screenshot recovery
+The PDF screenshot recovery path remains independently responsible for screenshot localization, crop/scale/phase recovery, and region selection. Once it has produced a valid canonical sample, it uses the same adaptive Spread Spectrum-first / Differential-on-demand payload strategy and the same payload/FEC/CRC contract. It is not a new incompatible carrier or recipient protocol.
+
+### 10.4 Calibration and acceptance gates
+Before enabling the policy in the application, compare these modes on the same fixtures and transforms:
+- Spread Spectrum only;
+- Differential only;
+- adaptive extraction with conditional fallback and evidence fusion.
+
+The validation matrix must include untouched originals, multiple crop positions and crop sizes, resize, JPEG recompression at several quality levels, screenshot capture, crop-plus-resize, and unmarked controls. Record exact payload recovery, per-bit evidence, FEC corrections/weak bits, CRC outcomes, false matches, runtime, memory use, and visual distortion (MAE/PSNR and changed-pixel fraction).
+
+The adaptive policy is accepted only if it:
+- preserves or improves verified recovery versus the Spread Spectrum baseline on the agreed transform corpus;
+- reduces unnecessary Differential invocations on clear primary-channel matches;
+- does not increase false matches on unmarked controls;
+- reports uncertainty rather than guessing when neither channel meets calibrated acceptance criteria;
+- introduces no visible artifacts beyond the validated image-quality limits.
+
+No numeric confidence threshold or channel weight is approved until it has been measured and calibrated on a representative corpus. Synthetic laboratory results are directional evidence only and do not establish real-world screenshot or social-platform robustness.
+
+### 10.5 Implementation boundary
+This decision approves the extraction policy, not an incomplete production implementation. Test-only candidates remain test-only. Do not connect them directly to MainActivity or label them production engines. Implement the policy inside the already approved embedding, direct-extraction, and screenshot-recovery contracts; do not introduce additional engine families or restore legacy engines. Keep UI, licensing, recipient registry, backup, share/save, and storage behavior outside the signal algorithm.
