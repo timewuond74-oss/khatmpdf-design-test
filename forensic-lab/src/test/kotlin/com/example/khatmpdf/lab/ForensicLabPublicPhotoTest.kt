@@ -58,12 +58,25 @@ class ForensicLabPublicPhotoTest {
             val markedPipeline = ForensicLabJpegCodec.roundTrip(
                 marked.crop(31, 23, 240, 180).resizeNearest(180, 135), 0.82f
             )
-            val extractedPipeline = candidate.extract(markedPipeline, payload.size)
+            val synchronized = ForensicLabAutoGeometrySearch.search(
+                image = markedPipeline,
+                candidate = candidate,
+                payloadSizeBytes = payload.size,
+                minCellSize = 5.5,
+                maxCellSize = 6.5,
+                cellSizeStep = 0.5,
+                maxOriginBlocksX = 6,
+                maxOriginBlocksY = 6
+            )
+            val extractedPipeline = synchronized.extraction
             println(
                 "FORENSIC_LAB_PUBLIC_PHOTO_PIPELINE candidate=${candidate.name} " +
                     "bits=${recoveredBits(payload, extractedPipeline.bitEvidence)}/64 " +
                     "exact=${extractedPipeline.payload.contentEquals(payload)} " +
-                    "status=${if (extractedPipeline.payload.contentEquals(payload)) "PASS" else "FAIL"}"
+                    "status=${if (extractedPipeline.payload.contentEquals(payload)) "PASS" else "FAIL"} " +
+                    "grid=${synchronized.cellSize} phase=${synchronized.phaseX},${synchronized.phaseY} " +
+                    "origin=${synchronized.originBlockX},${synchronized.originBlockY} " +
+                    "score=${synchronized.evidenceScore} margin=${synchronized.scoreMargin}"
             )
             assertTrue(markedPipeline.width > 0 && markedPipeline.height > 0)
             if (!extractedPipeline.payload.contentEquals(payload)) {
