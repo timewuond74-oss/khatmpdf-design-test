@@ -64,7 +64,7 @@ internal object ForensicLabAutoGeometrySearch {
         require(minCellSize > 0.0 && maxCellSize >= minCellSize && cellSizeStep > 0.0)
         require(maxOriginBlocksX >= 0 && maxOriginBlocksY >= 0)
         require(samplesPerBit > 0)
-        require(phaseStep > 0.0 && phaseStep <= 1.0)
+        require(phaseStep > 0.0 && phaseStep.isFinite() && phaseStep <= maxCellSize) { "Phase step must be positive and no larger than the largest searched cell size" }
 
         val bitCount = payloadSizeBytes * 8
         var best: Hypothesis? = null
