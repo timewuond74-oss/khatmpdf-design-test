@@ -254,7 +254,7 @@ class MainActivity : Activity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(24), dp(16), dp(22))
+            setPadding(dp(16), dp(32), dp(16), dp(22))
         }
         scroll.addView(content)
 
@@ -275,7 +275,7 @@ class MainActivity : Activity() {
             minimumHeight = dp(230)
             contentDescription = "معاينة الصفحة الأولى"
         }
-        content.addView(previewImage, LinearLayout.LayoutParams(-1, dp(300)).apply {
+        content.addView(previewImage, LinearLayout.LayoutParams(-1, dp(288)).apply {
             bottomMargin = dp(4)
         })
         selectedNameLabel = valueLabel("اسم الملف: لم يتم اختيار ملف").apply {
@@ -289,7 +289,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(48)
         }
-        content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(2) })
+        content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = 0 })
 
         content.addView(sectionTitle("اسم المستلم"))
         watermarkText = EditText(this).apply {
@@ -545,21 +545,21 @@ class MainActivity : Activity() {
             list.addView(valueLabel("لا يوجد مستلمون حتى الآن. أضف مستلماً لإنشاء معرفه الثابت."))
         } else recipients.forEach { recipient ->
             val card = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(8), dp(11), dp(8))
+                orientation = LinearLayout.VERTICAL; setPadding(dp(9), dp(6), dp(9), dp(6))
                 background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.rgb(220, 228, 239)) }
                 elevation = dp(2).toFloat()
             }
-            card.addView(TextView(this@MainActivity).apply { text = recipient.name; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(27, 42, 72)) })
+            card.addView(TextView(this@MainActivity).apply { text = recipient.name; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(27, 42, 72)) })
             card.addView(TextView(this@MainActivity).apply {
-                text = "المعرف: ${recipient.id}"; textSize = 16f; typeface = Typeface.MONOSPACE
+                text = "المعرف: ${recipient.id}"; textSize = 15f; typeface = Typeface.MONOSPACE
                 setTextColor(Color.rgb(20, 90, 70)); setPadding(0, dp(3), 0, dp(3)); setTextIsSelectable(true)
             })
             card.addView(TextView(this@MainActivity).apply {
                 text = "الهاتف: ${recipient.phone?.takeIf { it.isNotBlank() } ?: "غير مسجل"}"
-                textSize = 13f; setTextColor(Color.rgb(70, 82, 102)); setPadding(0, 0, 0, dp(5))
+                textSize = 12f; setTextColor(Color.rgb(70, 82, 102)); setPadding(0, 0, 0, dp(3))
             })
             val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            actions.addView(secondaryButton("تعديل").apply { setOnClickListener { showRecipientRegistryScreen(recipient) } }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
+            actions.addView(secondaryButton("تعديل").apply { setOnClickListener { showRecipientRegistryScreen(recipient) } }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
             actions.addView(secondaryButton("حذف").apply {
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity).setTitle("حذف المستلم")
@@ -597,7 +597,7 @@ class MainActivity : Activity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(22))
+            setPadding(dp(16), dp(22), dp(16), dp(22))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         scroll.addView(content, ViewGroup.LayoutParams(-1, -1))
@@ -618,7 +618,7 @@ class MainActivity : Activity() {
             minimumHeight = dp(220)
             contentDescription = "معاينة الصورة الأصلية"
         }
-        content.addView(imagePreviewImage, LinearLayout.LayoutParams(-1, dp(300)).apply {
+        content.addView(imagePreviewImage, LinearLayout.LayoutParams(-1, dp(288)).apply {
             bottomMargin = dp(4)
         })
         selectedImageNameLabel = valueLabel("اسم الصورة: لم يتم اختيار صورة").apply {
@@ -628,7 +628,7 @@ class MainActivity : Activity() {
         }
         content.addView(selectedImageNameLabel)
         imagePreviewHint = valueLabel("")
-        content.addView(imagePreviewHint, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(2) })
+        content.addView(imagePreviewHint, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = 0 })
 
         content.addView(sectionTitle("اسم المستلم"))
         watermarkText = EditText(this).apply {
@@ -750,21 +750,36 @@ class MainActivity : Activity() {
         setPadding(dp(3), dp(4), dp(3), dp(8))
     }
 
-    private fun primaryButton(text: String) = Button(this).apply {
+    private fun compactFullWidthButtonOnAttach(button: Button): Button {
+        button.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                val params = view.layoutParams
+                if (params is LinearLayout.LayoutParams && params.width == -1) {
+                    params.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    params.gravity = Gravity.CENTER_HORIZONTAL
+                    view.layoutParams = params
+                }
+            }
+            override fun onViewDetachedFromWindow(view: View) {}
+        })
+        return button
+    }
+
+    private fun primaryButton(text: String) = compactFullWidthButtonOnAttach(Button(this).apply {
         this.text = text; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; isAllCaps = false; setTextColor(Color.WHITE)
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(76, 142, 255), Color.rgb(25, 83, 205))).apply {
             cornerRadius = dp(16).toFloat(); setStroke(dp(1), Color.rgb(22, 73, 180))
         }
         elevation = dp(5).toFloat(); minHeight = dp(50)
-    }
+    })
 
-    private fun secondaryButton(text: String) = Button(this).apply {
+    private fun secondaryButton(text: String) = compactFullWidthButtonOnAttach(Button(this).apply {
         this.text = text; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; isAllCaps = false; setTextColor(Color.rgb(27, 42, 72))
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(250, 252, 255), Color.rgb(211, 224, 243))).apply {
             cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(185, 201, 224))
         }
         elevation = dp(3).toFloat(); minHeight = dp(44)
-    }
+    })
 
     private fun coloredSecondaryButton(
         text: String,
