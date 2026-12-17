@@ -23,10 +23,9 @@ class ForensicLabCandidateComparisonTest {
             val marked = candidate.embed(source, payload, strength = 18.0)
             val extracted = candidate.extract(marked, payload.size)
             assertArrayEquals(candidate.name, payload, extracted.payload)
-            assertEquals(0, ForensicLabMetrics.compare(source, marked).maximumChannelDelta.let {
-                // The assertion below intentionally does not impose a visual threshold here.
-                0
-            })
+            val visual = ForensicLabMetrics.compare(source, marked)
+            assertTrue(visual.meanAbsoluteError > 0.0)
+            assertTrue(visual.maximumChannelDelta in 0..255)
             assertTrue(extracted.blocksUsed > 0)
             assertEquals(payload.size * 8, extracted.bitEvidence.size)
         }
