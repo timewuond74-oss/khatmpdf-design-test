@@ -22,7 +22,9 @@ internal object ForensicLabGeometrySearch {
         val visibleColumns: Int,
         val visibleRows: Int,
         val evidenceScore: Double,
-        val runnerUpScore: Double
+        val runnerUpScore: Double,
+        val originBlockX: Int = 0,
+        val originBlockY: Int = 0
     ) {
         val scoreMargin: Double get() = evidenceScore - runnerUpScore
     }
@@ -87,7 +89,7 @@ internal object ForensicLabGeometrySearch {
                     payloadSizeBytes
                 )
                 val score = extraction.bitEvidence.map { abs(it) }.average()
-                scored += Result(extraction, cellSize, 0, 0, columns, rows, score, 0.0)
+                scored += Result(\n                    extraction, cellSize, 0, 0, columns, rows, score, 0.0, originX, originY\n                )
             }
         }
         require(scored.isNotEmpty()) { "No usable placement hypotheses" }
