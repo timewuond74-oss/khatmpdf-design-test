@@ -89,7 +89,9 @@ internal object ForensicLabGeometrySearch {
                     payloadSizeBytes
                 )
                 val score = extraction.bitEvidence.map { abs(it) }.average()
-                scored += Result(\n                    extraction, cellSize, 0, 0, columns, rows, score, 0.0, originX, originY\n                )
+                scored += Result(
+                    extraction, cellSize, 0, 0, columns, rows, score, 0.0, originX, originY
+                )
             }
         }
         require(scored.isNotEmpty()) { "No usable placement hypotheses" }
