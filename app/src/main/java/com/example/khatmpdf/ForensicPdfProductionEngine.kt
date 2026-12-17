@@ -56,9 +56,8 @@ internal class ForensicPdfProductionEngine(
                             detail = "زرع معرف المستلم في الصفحة ${index + 1} من ${renderer.pageCount}"
                         ))
                         markedBitmap = bitmapEngine.embedImage(sourceBitmap!!, recipientId, cancellation) { p ->
-                            val pageBase = index * 100 / renderer.pageCount
-                            val withinPage = p.percent / renderer.pageCount
-                            onProgress(ForensicProgress(p.stage, (pageBase + withinPage).coerceAtMost(99), detail = "الصفحة ${index + 1}: ${p.detail ?: p.stage.name}"))
+                            val overallPercent = ((index + p.percent / 100.0) * 100 / renderer.pageCount).toInt()
+                            onProgress(ForensicProgress(p.stage, overallPercent.coerceAtMost(99), detail = "الصفحة ${index + 1}: ${p.detail ?: p.stage.name}"))
                         }
                         val pageInfo = PdfDocument.PageInfo.Builder(page.width, page.height, index + 1).create()
                         val outputPage = document.startPage(pageInfo)
