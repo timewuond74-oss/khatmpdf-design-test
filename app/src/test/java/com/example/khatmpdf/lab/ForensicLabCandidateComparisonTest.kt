@@ -102,6 +102,11 @@ class ForensicLabCandidateComparisonTest {
                     "controls=$controlCount exactPayloadMatches=$exactMatches " +
                     "bestBitAgreement=$bestBitAgreement/${payload.size * 8}"
             )
+            assertEquals("Unmarked controls must not decode to the planted payload: " + candidate.name, 0, exactMatches)
+            assertTrue(
+                "Unmarked controls must remain below 56/" + (payload.size * 8) + " bit agreement: " + candidate.name,
+                bestBitAgreement < 56
+            )
         }
         assertTrue("Control corpus must contain multiple independent deterministic fixtures", controlCount >= 16)
     }
