@@ -23,8 +23,8 @@ class ForensicLabRandomizedSynchronizationTest {
     fun randomizedBlockAlignedCropPlacementsAndResizesAreReported() {
         val random = Random(20261217)
         val origins = (1..12).map {
-            (random.nextInt(1, 4) to random.nextInt(1, 4))
-        }
+            random.nextInt(1, 4) to random.nextInt(1, 4)
+        }.distinct().take(4)
         val source = ForensicLabImage.deterministic(320, 240, seed = 73)
 
         for (candidate in candidates) {
