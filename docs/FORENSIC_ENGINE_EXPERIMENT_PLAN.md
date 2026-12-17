@@ -193,3 +193,19 @@ Do not approve the existing opaque-delta overlay merely because pixel-level unit
 ## 9. Decision not to overclaim
 
 The literature demonstrates promising approaches for specific datasets and attack profiles. Published accuracy, PSNR, or robustness numbers are not transferable guarantees for this app, this payload, Arabic/text-heavy PDFs, the user's phone, or the current versions of social apps. Every final claim must cite the app's own measured test evidence.
+
+
+## 10. Source inventory findings from the current branch
+
+The source review confirms these integration contracts:
+
+- `ForensicRecipientRegistry` creates permanent eight-character IDs, does not recycle retired IDs, and stores recipient names and optional phone fields. The redesign must not regenerate IDs or rewrite registry records.
+- The image protection path calls `ForensicSpatialEngine.embed(original, recipientId)`, then saves PNG or JPEG (quality 98 for JPEG). The new shared embedder must preserve this app flow and its save/share behavior.
+- The PDF protection path is implemented in `MainActivity.prepareOutput()`, using PdfRenderer/PDFBox and the same `ForensicSpatialEngine.embed` call on rendered page content. The PDF adapter therefore needs to replace the current page raster/overlay strategy without changing recipient selection or licensing.
+- PDF inspection renders pages with `renderForensicPage(page, 2000)` and calls `ForensicSpatialEngine.extractPdf(bitmap)`.
+- Image inspection decodes the image and calls `ForensicSpatialEngine.extract(bitmap)`.
+- The screenshot/crop entry point currently routes an image input through the same image `extract(bitmap)` branch; it does not yet have the dedicated localization-first crop-recovery front end specified by this design.
+- The app manifest has no `INTERNET` permission. The redesign must preserve this local-only property.
+- The inspected Gradle configuration has `minSdk = 28` (Android 9), Java 17, Kotlin/JVM target 17, and currently includes AndroidX Core, ExifInterface, PDFBox-Android, BouncyCastle, JUnit, and Robolectric. Do not add a large ML runtime or network dependency without a measured, separately reviewed justification.
+
+This inventory is a static source review only. No build, unit test, PDF render comparison, or handset experiment was run as part of this phase.
