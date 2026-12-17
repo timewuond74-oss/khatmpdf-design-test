@@ -80,6 +80,8 @@ class MainActivity : Activity() {
     private var activeProtectionRecipient: ForensicRecipientRegistry.Recipient? = null
     private lateinit var licenseStore: LicenseStore
     private var pendingRecipientBackup: ByteArray? = null
+    private val forensicBitmapEngine = ForensicBitmapProductionEngine()
+    private var pendingScreenshotScan = false
     private var processingDialog: AlertDialog? = null
     private var processingBar: ProgressBar? = null
     private var processingLabel: TextView? = null
@@ -91,6 +93,7 @@ class MainActivity : Activity() {
         private const val SHARE_OR_SAVE_IMAGE = 104
         private const val EXPORT_RECIPIENT_BACKUP = 108
         private const val IMPORT_RECIPIENT_BACKUP = 109
+        private const val PICK_SCAN_IMAGE = 110
         private const val STATE_SCREEN = "state_screen"
         private const val STATE_INPUT_URI = "state_input_uri"
         private const val STATE_OUTPUT_URI = "state_output_uri"
@@ -388,10 +391,10 @@ class MainActivity : Activity() {
         images.setOnClickListener { buildImagesScreen() }
         val inspect = coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(inspect, matchWrap())
-        inspect.setOnClickListener { showEnginePendingDialog() }
+        inspect.setOnClickListener { startForensicImageScan(screenshotMode = false) }
         val croppedScreenshotExtract = coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(croppedScreenshotExtract, matchWrap())
-        croppedScreenshotExtract.setOnClickListener { showEnginePendingDialog() }
+        croppedScreenshotExtract.setOnClickListener { startForensicImageScan(screenshotMode = true) }
         val registry = coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
         root.addView(registry, matchWrap())
         registry.setOnClickListener { showRecipientRegistryScreen() }
@@ -853,6 +856,10 @@ class MainActivity : Activity() {
             saveSharedImageTo(data.data!!)
             return
         }
+        if (requestCode == PICK_SCAN_IMAGE && data.data != null) {
+            processForensicImageScan(data.data!!, pendingScreenshotScan)
+            return
+        }
         if (requestCode == PICK_IMAGES && data.data != null) {
             val uri = data.data!!
             selectedImageUris.clear()
@@ -880,10 +887,63 @@ class MainActivity : Activity() {
 
     private fun showEnginePendingDialog() {
         AlertDialog.Builder(this)
-            .setTitle("محرك البصمة الجديد قيد الإعداد")
-            .setMessage("تم فصل المحركات السابقة ومساراتها. لن تُنفّذ الحماية أو عملية الاستخراج حتى اكتمال المحرك الجديد واختباره؛ لذلك لن ينشئ التطبيق ملفات غير محمية على أنها محمية.")
+            .setTitle("محرك حماية PDF غير موصول بعد")
+            .setMessage("تم توصيل مسار الزرع والفحص التجريبي للصور. أما حماية PDF واستخراجه فلم يُوصلا بعد؛ لذلك لن ننشئ ملف PDF عاديًا على أنه محمي.")
             .setPositiveButton("حسناً", null)
             .show()
+    }
+
+    private fun startForensicImageScan(screenshotMode: Boolean) {
+        if (!ensureLicense()) return
+        pendingScreenshotScan = screenshotMode
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, PICK_SCAN_IMAGE)
+    }
+
+    private fun processForensicImageScan(uri: Uri, screenshotMode: Boolean) {
+        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        beginProcessing(if (screenshotMode) "جارٍ مزامنة لقطة الشاشة والبحث عن المعرف..." else "جارٍ فحص الصورة المحمية...", "فحص البصمة الجنائية")
+        executor.execute {
+            var bitmap: Bitmap? = null
+            try {
+                bitmap = decodeImageBitmap(uri, imageProcessingMaxDimension())
+                    ?: throw IllegalStateException("تعذر فك ترميز الصورة")
+                val result = if (screenshotMode) {
+                    forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken()) { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) }
+                } else {
+                    forensicBitmapEngine.inspectImage(bitmap!!, ForensicCancellationToken()) { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) }
+                }
+                val recipient = result.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
+                runOnUiThread {
+                    endProcessing()
+                    val title = when (result.status) {
+                        ForensicScanStatus.MATCH -> "تم العثور على بصمة موثقة"
+                        ForensicScanStatus.NO_MATCH -> "لم يتم العثور على تطابق"
+                        ForensicScanStatus.INSUFFICIENT_EVIDENCE -> "الأدلة غير كافية"
+                        ForensicScanStatus.CANCELLED -> "أُلغيت عملية الفحص"
+                        ForensicScanStatus.ERROR -> "تعذر إكمال الفحص"
+                    }
+                    val identity = if (result.status == ForensicScanStatus.MATCH) {
+                        "\nالمعرف: ${result.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
+                    } else ""
+                    val evidence = result.evidence?.diagnostic?.let { "\nالتفاصيل: $it" } ?: ""
+                    AlertDialog.Builder(this).setTitle(title)
+                        .setMessage((result.reason ?: "لا توجد تفاصيل إضافية") + identity + evidence + "\nالمدة: ${result.elapsedMillis} ms")
+                        .setPositiveButton("حسناً", null).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    endProcessing()
+                    AlertDialog.Builder(this).setTitle("تعذر فحص الصورة")
+                        .setMessage(error.localizedMessage ?: "حدث خطأ غير معروف")
+                        .setPositiveButton("حسناً", null).show()
+                }
+            } finally { bitmap?.recycle() }
+        }
     }
 
     private fun queryDisplayName(uri: Uri): String? {
@@ -925,7 +985,50 @@ class MainActivity : Activity() {
             toast("اختر صورة أولاً")
             return
         }
-        showEnginePendingDialog()
+        val recipient = activeProtectionRecipient ?: return
+        val sourceUri = selectedImageUris.first()
+        beginProcessing("جارٍ زرع المعرف الجنائي في نسخة الصورة...", "حماية الصورة")
+        executor.execute {
+            var source: Bitmap? = null
+            var marked: Bitmap? = null
+            try {
+                source = decodeImageBitmap(sourceUri, imageProcessingMaxDimension())
+                    ?: throw IllegalStateException("تعذر فك ترميز الصورة المختارة")
+                marked = forensicBitmapEngine.embedImage(source!!, recipient.id, ForensicCancellationToken()) { p ->
+                    updateProcessing(p.percent, p.detail ?: p.stage.name)
+                }
+                val mime = contentResolver.getType(sourceUri) ?: "image/jpeg"
+                val format = when {
+                    mime.equals("image/png", true) -> Bitmap.CompressFormat.PNG
+                    mime.equals("image/webp", true) -> Bitmap.CompressFormat.WEBP
+                    else -> Bitmap.CompressFormat.JPEG
+                }
+                val extension = when (format) { Bitmap.CompressFormat.PNG -> ".png"; Bitmap.CompressFormat.WEBP -> ".webp"; else -> ".jpg" }
+                val base = selectedImageName.substringBeforeLast('.', selectedImageName).ifBlank { "protected_image" }
+                val outputDir = File(cacheDir, "forensic-protected").apply { mkdirs() }
+                val outputFile = File(outputDir, base + "_protected" + extension)
+                FileOutputStream(outputFile).use { stream ->
+                    if (!marked!!.compress(format, 96, stream)) throw IllegalStateException("تعذر حفظ الصورة الناتجة")
+                }
+                val output = FileProvider.getUriForFile(this, "$packageName.fileprovider", outputFile)
+                protectedImageUri = output
+                runOnUiThread {
+                    endProcessing()
+                    toast("اكتمل الزرع التجريبي للمعرف ${recipient.id}")
+                    shareImage(output)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    endProcessing()
+                    AlertDialog.Builder(this).setTitle("فشل زرع البصمة")
+                        .setMessage(error.localizedMessage ?: "تعذر إنشاء الصورة المحمية")
+                        .setPositiveButton("حسناً", null).show()
+                }
+            } finally {
+                source?.recycle()
+                marked?.recycle()
+            }
+        }
     }
 
     private fun shareImage(uri: Uri) {
