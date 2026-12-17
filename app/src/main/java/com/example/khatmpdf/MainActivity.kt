@@ -761,7 +761,7 @@ class MainActivity : Activity() {
             cornerRadius = dp(16).toFloat(); setStroke(dp(1), Color.rgb(22, 73, 180))
         }
         elevation = dp(5).toFloat(); minHeight = dp(50)
-    })
+    }
 
     private fun secondaryButton(text: String) = Button(this).apply {
         this.text = text; textSize = 13f; typeface = Typeface.DEFAULT_BOLD; isAllCaps = false; setTextColor(Color.rgb(27, 42, 72))
@@ -769,7 +769,7 @@ class MainActivity : Activity() {
             cornerRadius = dp(15).toFloat(); setStroke(dp(1), Color.rgb(185, 201, 224))
         }
         elevation = dp(3).toFloat(); minHeight = dp(48)
-    })
+    }
 
     private fun coloredSecondaryButton(
         text: String,
