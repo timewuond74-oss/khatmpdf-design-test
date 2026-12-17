@@ -88,3 +88,23 @@ The full tracked source tree was reviewed for PDFBox imports and API usage. No u
 - README corrected to reflect the actual replacement status and known protocol limits.
 - Unused PDFBox dependency removed after source-tree audit; Android PdfRenderer preview remains.
 - No build, unit tests, CI workflow, APK generation, or handset test was run as part of this cleanup.
+
+
+## 9. First implementation increment — cancellable engine contracts
+
+Implemented on the isolated branch after design approval:
+
+- Added a shared cooperative cancellation token and cancellation exception.
+- Replaced unstructured progress callbacks with typed stages and work-based progress records.
+- Defined monotonic-progress and terminal-completion requirements for engine implementations.
+- Added descriptive evidence summary fields for synchronization, payload evidence, candidate/usable/damaged regions, and CRC verification.
+- Kept confidence nullable and explicitly reserved it for statistically calibrated values.
+- Enforced that a recipient ID can only be returned with MATCH.
+- Added per-page result containers so PDF pages and screenshot page regions can be reported independently.
+- Extended image embedding and extraction contracts with cancellation and typed progress.
+- Changed PDF extraction and screenshot recovery contracts to return independent page results.
+- Kept screenshot recovery as a separate geometric-recovery interface.
+
+This increment changes interfaces only. It does not add an embedding carrier, image/PDF extractor, screenshot localization algorithm, evidence classifier implementation, or UI integration. No recipient-ID codec, FEC, registry, license, backup, manifest permission, or storage behavior was changed.
+
+No Gradle build, unit tests, CI workflow, APK generation, or handset test was run for this increment. Interface compatibility and compilation remain unverified until a separately approved validation plan is executed.
