@@ -22,7 +22,7 @@ class ForensicLabRandomizedSynchronizationTest {
     @Test
     fun randomizedBlockAlignedCropPlacementsAndResizesAreReported() {
         val random = Random(20261217)
-        val origins = List(2) {
+        val origins = (1..12).map {
             (random.nextInt(1, 4) to random.nextInt(1, 4))
         }
         val source = ForensicLabImage.deterministic(320, 240, seed = 73)
@@ -54,7 +54,7 @@ class ForensicLabRandomizedSynchronizationTest {
                         "FORENSIC_LAB_RANDOM_SYNC candidate=${candidate.name} transform=$name " +
                             "originBlocks=${origin.first},${origin.second} " +
                             "baselineBits=$baselineBits/64 synchronizedBits=$synchronizedBits/64 " +
-                            "exact=$exact selectedGrid=${synchronized.visibleColumns}x${synchronized.visibleRows} " +
+                            "exact=$exact selectedOrigin=${synchronized.originBlockX},${synchronized.originBlockY} " +\n                            "selectedGrid=${synchronized.visibleColumns}x${synchronized.visibleRows} " +
                             "score=${synchronized.evidenceScore} margin=${synchronized.scoreMargin}"
                     )
                     assertTrue(synchronized.extraction.blocksUsed > 0)
