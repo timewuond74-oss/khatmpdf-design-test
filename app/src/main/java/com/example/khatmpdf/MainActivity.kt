@@ -15,6 +15,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
         private const val EXPORT_RECIPIENT_BACKUP = 108
         private const val IMPORT_RECIPIENT_BACKUP = 109
         private const val PICK_SCAN_IMAGE = 110
+        private const val PICK_SCAN_PDF = 111
         private const val STATE_SCREEN = "state_screen"
         private const val STATE_INPUT_URI = "state_input_uri"
         private const val STATE_OUTPUT_URI = "state_output_uri"
@@ -391,7 +393,11 @@ class MainActivity : Activity() {
         images.setOnClickListener { buildImagesScreen() }
         val inspect = coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(inspect, matchWrap())
-        inspect.setOnClickListener { startForensicImageScan(screenshotMode = false) }
+        inspect.text = "فحص ملف PDF محمي وتحديد المستلم"
+        inspect.setOnClickListener { pickPdfForensicScan() }
+        val inspectImage = coloredSecondaryButton("فحص صورة أصلية محمية", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
+        root.addView(inspectImage, matchWrap())
+        inspectImage.setOnClickListener { startForensicImageScan(screenshotMode = false) }
         val croppedScreenshotExtract = coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(croppedScreenshotExtract, matchWrap())
         croppedScreenshotExtract.setOnClickListener { startForensicImageScan(screenshotMode = true) }
@@ -860,6 +866,10 @@ class MainActivity : Activity() {
             processForensicImageScan(data.data!!, pendingScreenshotScan)
             return
         }
+        if (requestCode == PICK_SCAN_PDF && data.data != null) {
+            processForensicPdfScan(data.data!!)
+            return
+        }
         if (requestCode == PICK_IMAGES && data.data != null) {
             val uri = data.data!!
             selectedImageUris.clear()
@@ -1257,7 +1267,80 @@ class MainActivity : Activity() {
             toast("اختر ملف PDF أولاً")
             return
         }
-        showEnginePendingDialog()
+        val recipient = activeProtectionRecipient ?: return
+        val sourceUri = inputUri ?: return
+        beginProcessing("جارٍ تحويل صفحات PDF إلى صور عالية الدقة وزرع المعرف في كل صفحة...", "حماية ملف PDF")
+        executor.execute {
+            try {
+                val descriptor = contentResolver.openFileDescriptor(sourceUri, "r")
+                    ?: throw IllegalStateException("تعذر فتح ملف PDF المختار")
+                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }
+                    .replace("/", "_").replace("\\", "_")
+                val outputDir = File(cacheDir, "forensic-protected-pdf").apply { mkdirs() }
+                val outputFile = File(outputDir, base + "_protected.pdf")
+                val pageCount = descriptor.use { pfd ->
+                    ForensicPdfProductionEngine(forensicBitmapEngine).protectPdf(
+                        pfd, outputFile, recipient.id, ForensicCancellationToken()
+                    ) { progress -> updateProcessing(progress.percent, progress.detail ?: progress.stage.name) }
+                }
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outputFile)
+                outputUri = uri
+                runOnUiThread {
+                    endProcessing()
+                    toast("اكتملت معالجة $pageCount صفحة. الملف الناتج PDF مصوّر.")
+                    shareOutput()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    endProcessing()
+                    AlertDialog.Builder(this).setTitle("فشل حماية ملف PDF")
+                        .setMessage(error.localizedMessage ?: "تعذر إنشاء الملف المحمي")
+                        .setPositiveButton("حسناً", null).show()
+                }
+            }
+        }
+    }
+
+    private fun pickPdfForensicScan() {
+        if (!ensureLicense()) return
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, PICK_SCAN_PDF)
+    }
+
+    private fun processForensicPdfScan(uri: Uri) {
+        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        beginProcessing("جارٍ فحص جميع صفحات ملف PDF بحثاً عن معرف المستلم...", "فحص PDF المحمي")
+        executor.execute {
+            try {
+                val descriptor = contentResolver.openFileDescriptor(uri, "r")
+                    ?: throw IllegalStateException("تعذر فتح ملف PDF")
+                val summary = descriptor.use { pfd ->
+                    ForensicPdfProductionEngine(forensicBitmapEngine).inspectPdf(pfd, ForensicCancellationToken()) { progress ->
+                        updateProcessing(progress.percent, progress.detail ?: progress.stage.name)
+                    }
+                }
+                val recipient = summary.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
+                runOnUiThread {
+                    endProcessing()
+                    val title = if (summary.recipientId != null) "تم العثور على بصمة في PDF" else "لم يتم العثور على تطابق"
+                    val identity = summary.recipientId?.let { "\nالمعرف: $it\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}" } ?: ""
+                    AlertDialog.Builder(this).setTitle(title)
+                        .setMessage("الصفحات المفحوصة: ${summary.pagesScanned}\n" + summary.reason + identity + (summary.diagnostic?.let { "\nالتفاصيل: $it" } ?: ""))
+                        .setPositiveButton("حسناً", null).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    endProcessing()
+                    AlertDialog.Builder(this).setTitle("تعذر فحص PDF")
+                        .setMessage(error.localizedMessage ?: "حدث خطأ غير معروف")
+                        .setPositiveButton("حسناً", null).show()
+                }
+            }
+        }
     }
 
     private fun shareOutput() {
