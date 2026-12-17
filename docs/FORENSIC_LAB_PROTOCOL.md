@@ -85,3 +85,19 @@ Confidence remains uncalibrated; evidence magnitudes are descriptive only and mu
 - No production integration and no merge to main.
 - No claim that screenshots or arbitrary crops are recoverable.
 
+
+
+## Experimental geometric synchronization pass
+
+A separate test-only grid synchronizer now explores a centered-crop model by scanning a small set of candidate block scales and sub-block x/y phases. For each hypothesis it resamples observed cells onto the candidates' canonical 8x8 grid and then runs the unchanged DCT candidate extractor. The comparison test reports baseline versus synchronized recovered-bit counts, selected scale/phase, visible grid dimensions, evidence score, and best-versus-runner-up margin.
+
+Important limitations:
+- This is a bounded hypothesis-search probe, not a general-purpose image registration method.
+- The current model assumes a centered crop and a known original 40x30 block canvas.
+- Scale hypotheses are coarse and phase sampling is deliberately sparse to bound test runtime.
+- It does not estimate arbitrary translation, rotation, perspective, or unknown crop placement.
+- The evidence score is a selection heuristic, not calibrated confidence; a large score or margin is not proof of a valid payload.
+- It must be evaluated against unmarked and unrelated images before any recipient can be assigned.
+- It remains in test sources only and is not connected to app functionality.
+
+The first pass is intended to answer whether recovering the block lattice materially improves the existing candidates under controlled crop/resize fixtures. It does not establish robustness on screenshots, JPEG files, PDFs, or real devices.
