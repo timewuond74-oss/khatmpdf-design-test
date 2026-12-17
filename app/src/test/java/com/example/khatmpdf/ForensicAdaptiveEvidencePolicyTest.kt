@@ -23,10 +23,10 @@ class ForensicAdaptiveEvidencePolicyTest {
         }
 
         assertTrue(result is ForensicAdaptiveDecodeResult.Verified)
-        result as ForensicAdaptiveDecodeResult.Verified
-        assertEquals(recipientId, result.recipientId)
-        assertEquals(ForensicAdaptiveSource.SPREAD_SPECTRUM, result.source)
-        assertFalse(result.differentialAttempted)
+        val verified = result as ForensicAdaptiveDecodeResult.Verified
+        assertEquals(recipientId, verified.recipientId)
+        assertEquals(ForensicAdaptiveSource.SPREAD_SPECTRUM, verified.source)
+        assertFalse(verified.differentialAttempted)
         assertFalse(fallbackCalled)
     }
 
@@ -47,10 +47,10 @@ class ForensicAdaptiveEvidencePolicyTest {
         val result = policy().decode(primary) { differential }
 
         assertTrue(result is ForensicAdaptiveDecodeResult.Verified)
-        result as ForensicAdaptiveDecodeResult.Verified
-        assertEquals(recipientId, result.recipientId)
-        assertEquals(ForensicAdaptiveSource.FUSED, result.source)
-        assertTrue(result.differentialAttempted)
+        val verified = result as ForensicAdaptiveDecodeResult.Verified
+        assertEquals(recipientId, verified.recipientId)
+        assertEquals(ForensicAdaptiveSource.FUSED, verified.source)
+        assertTrue(verified.differentialAttempted)
     }
 
     @Test
@@ -69,9 +69,9 @@ class ForensicAdaptiveEvidencePolicyTest {
         val result = policy().decode(primary) { differential }
 
         assertTrue(result is ForensicAdaptiveDecodeResult.Verified)
-        result as ForensicAdaptiveDecodeResult.Verified
-        assertEquals(recipientId, result.recipientId)
-        assertEquals(ForensicAdaptiveSource.DIFFERENTIAL, result.source)
+        val verified = result as ForensicAdaptiveDecodeResult.Verified
+        assertEquals(recipientId, verified.recipientId)
+        assertEquals(ForensicAdaptiveSource.DIFFERENTIAL, verified.source)
     }
 
     @Test
