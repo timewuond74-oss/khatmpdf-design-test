@@ -254,7 +254,7 @@ class MainActivity : Activity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(32), dp(16), dp(22))
+            setPadding(dp(16), dp(42), dp(16), dp(22))
         }
         scroll.addView(content)
 
@@ -289,9 +289,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(48)
         }
-        content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = 0 })
+        content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(26)).apply { bottomMargin = 0 })
 
-        content.addView(sectionTitle("اسم المستلم"))
+        content.addView(sectionTitle("اسم المستلم").apply {
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        })
         watermarkText = EditText(this).apply {
             textSize = 17f
             setSingleLine(false)
@@ -545,13 +547,13 @@ class MainActivity : Activity() {
             list.addView(valueLabel("لا يوجد مستلمون حتى الآن. أضف مستلماً لإنشاء معرفه الثابت."))
         } else recipients.forEach { recipient ->
             val card = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(9), dp(6), dp(9), dp(6))
+                orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(5), dp(8), dp(5))
                 background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.rgb(220, 228, 239)) }
                 elevation = dp(2).toFloat()
             }
             card.addView(TextView(this@MainActivity).apply { text = recipient.name; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(27, 42, 72)) })
             card.addView(TextView(this@MainActivity).apply {
-                text = "المعرف: ${recipient.id}"; textSize = 15f; typeface = Typeface.MONOSPACE
+                text = "المعرف: ${recipient.id}"; textSize = 14f; typeface = Typeface.MONOSPACE
                 setTextColor(Color.rgb(20, 90, 70)); setPadding(0, dp(3), 0, dp(3)); setTextIsSelectable(true)
             })
             card.addView(TextView(this@MainActivity).apply {
@@ -559,7 +561,7 @@ class MainActivity : Activity() {
                 textSize = 12f; setTextColor(Color.rgb(70, 82, 102)); setPadding(0, 0, 0, dp(3))
             })
             val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            actions.addView(secondaryButton("تعديل").apply { setOnClickListener { showRecipientRegistryScreen(recipient) } }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
+            actions.addView(secondaryButton("تعديل").apply { setOnClickListener { showRecipientRegistryScreen(recipient) } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) })
             actions.addView(secondaryButton("حذف").apply {
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity).setTitle("حذف المستلم")
@@ -570,8 +572,9 @@ class MainActivity : Activity() {
                             catch (error: Exception) { toast(error.localizedMessage ?: "تعذر حذف المستلم") }
                         }.show()
                 }
-            }, LinearLayout.LayoutParams(0, dp(46), 1f))
-            card.addView(actions); list.addView(card, matchWrap())
+            }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            card.addView(actions, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+            list.addView(card, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
         }
         content.addView(list, matchWrap())
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -597,7 +600,7 @@ class MainActivity : Activity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(22), dp(16), dp(22))
+            setPadding(dp(16), dp(32), dp(16), dp(22))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         scroll.addView(content, ViewGroup.LayoutParams(-1, -1))
@@ -628,9 +631,11 @@ class MainActivity : Activity() {
         }
         content.addView(selectedImageNameLabel)
         imagePreviewHint = valueLabel("")
-        content.addView(imagePreviewHint, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = 0 })
+        content.addView(imagePreviewHint, LinearLayout.LayoutParams(-1, dp(26)).apply { bottomMargin = 0 })
 
-        content.addView(sectionTitle("اسم المستلم"))
+        content.addView(sectionTitle("اسم المستلم").apply {
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        })
         watermarkText = EditText(this).apply {
             textSize = 17f
             minLines = 1
