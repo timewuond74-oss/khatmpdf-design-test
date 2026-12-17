@@ -35,7 +35,8 @@ class ForensicAdaptiveEvidencePolicyTest {
         val primary = evidence(
             ForensicEvidenceChannel.SPREAD_SPECTRUM,
             "geometry-1",
-            BooleanArray(encoded.size) { false }
+            BooleanArray(encoded.size) { false },
+            magnitude = 0.1
         )
         val differential = evidence(
             ForensicEvidenceChannel.DIFFERENTIAL,
@@ -92,11 +93,12 @@ class ForensicAdaptiveEvidencePolicyTest {
     private fun evidence(
         channel: ForensicEvidenceChannel,
         geometry: String,
-        bits: BooleanArray
+        bits: BooleanArray,
+        magnitude: Double = 1.0
     ) = ForensicChannelEvidence(
         channel = channel,
         geometryKey = geometry,
-        bitLogLikelihoods = DoubleArray(bits.size) { if (bits[it]) 1.0 else -1.0 },
+        bitLogLikelihoods = DoubleArray(bits.size) { if (bits[it]) magnitude else -magnitude },
         usableRegions = bits.size
     )
 }
