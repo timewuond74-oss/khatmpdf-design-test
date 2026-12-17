@@ -602,7 +602,7 @@ class MainActivity : Activity() {
         }
         scroll.addView(content, ViewGroup.LayoutParams(-1, -1))
         val pick = primaryButton("اختيار صورة")
-        content.addView(pick, matchWrap())
+        content.addView(pick, matchWrap().apply { topMargin = dp(8) })
         pick.setOnClickListener {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -630,7 +630,7 @@ class MainActivity : Activity() {
         imagePreviewHint = valueLabel("")
         content.addView(imagePreviewHint, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(2) })
 
-        content.addView(sectionTitle("3. اسم المستلم"))
+        content.addView(sectionTitle("اسم المستلم"))
         watermarkText = EditText(this).apply {
             textSize = 17f
             minLines = 1
