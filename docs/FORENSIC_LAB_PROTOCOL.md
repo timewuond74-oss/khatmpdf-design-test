@@ -19,11 +19,11 @@ No candidate may be described as successful until it has passed the image-qualit
 - Deterministic synthetic raster generation.
 - Exact crop operation.
 - Deterministic nearest-neighbour resize.
-- JPEG encode/decode round-trip for lossy-transformation baselines.
+- Deterministic scalar quantization approximation for a generic lossy pipeline (not a JPEG encoder).
 - Image-difference metrics: mean absolute channel error, PSNR, changed-channel fraction, and maximum channel delta.
-- Unit tests for fixture repeatability, geometry, JPEG round-trip, and metric sanity.
+- Unit tests for fixture repeatability, geometry, lossy-approximation behavior, and metric sanity.
 
-These tests validate the laboratory's test data and measurement primitives only. They do not demonstrate hidden marking, successful payload recovery, screenshot survival, or recipient identification.
+The quantization approximation is only a deterministic stress transform. Real JPEG compatibility must later be tested with an actual JPEG codec in an Android-compatible instrumentation environment or another explicitly validated codec. These tests validate test-data and measurement primitives only; they do not demonstrate hidden marking, successful payload recovery, screenshot survival, or recipient identification.
 
 ## Candidate adapter boundary (future test-only code)
 
@@ -42,9 +42,10 @@ Run each candidate against the same deterministic fixtures and record every resu
 1. Untouched encoded raster.
 2. Crop retaining 90%, 75%, and 50% of each dimension, with center and off-centre crop positions.
 3. Resize to 50%, 75%, 125%, and 150% of original dimensions.
-4. JPEG round-trip at quality 90%, 75%, and 50%.
-5. Combined crop + resize, then JPEG compression.
+4. Lossy quantization approximation at configured strengths, clearly labeled as simulated and not JPEG.
+5. Combined crop + resize + lossy approximation.
 6. Small rotations and screenshot-like resampling, added as deterministic transforms before candidate evaluation.
+7. Actual JPEG encode/decode using a separately validated codec; not covered by the current JVM baseline tests.
 
 The matrix is a test plan, not a claim that every transformation is recoverable. Results must distinguish complete recovery, partial evidence, insufficient evidence, and false match.
 
@@ -68,7 +69,7 @@ Confidence remains uncalibrated and must be null until evaluated against a repre
 1. **Visual invisibility:** blinded visual review plus quantitative metrics; no halos, visible patterns, text distortion, or layout changes.
 2. **Exact direct extraction:** every accepted original test sample returns the correct payload and passes CRC.
 3. **No false recipient:** unmarked controls and unrelated images never produce a recipient match.
-4. **Robustness characterization:** crop, resize, JPEG, rotation, and combined transformations are reported separately; no universal guarantee is inferred from a subset.
+4. **Robustness characterization:** crop, resize, actual JPEG, rotation, and combined transformations are reported separately; no universal guarantee is inferred from a subset.
 5. **Operational safety:** bounded memory, cancellation, monotonic progress, and safe failure without producing a deliverable marked file when verification fails.
 6. **PDF gate:** after image-candidate evaluation, every page is evaluated independently; one failed page rejects the whole PDF output.
 
