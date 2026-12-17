@@ -38,14 +38,14 @@ class ForensicLabBaselineTest {
     }
 
     @Test
-    fun jpegRoundTripProducesAComparableImage() {
+    fun lossyApproximationProducesComparableImage() {
         val source = ForensicLabImage.deterministic(320, 240)
-        val compressed = source.jpegRoundTrip(quality = 0.75f)
-        val quality = ForensicLabMetrics.compare(source, compressed)
+        val transformed = source.lossyQuantizationApproximation(quality = 0.75f)
+        val quality = ForensicLabMetrics.compare(source, transformed)
 
-        assertEquals(source.width, compressed.width)
-        assertEquals(source.height, compressed.height)
-        assertTrue(quality.meanAbsoluteError >= 0.0)
+        assertEquals(source.width, transformed.width)
+        assertEquals(source.height, transformed.height)
+        assertTrue(quality.meanAbsoluteError > 0.0)
         assertTrue(quality.maximumChannelDelta in 0..255)
         assertTrue(quality.changedChannelFraction in 0.0..1.0)
     }
