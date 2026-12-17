@@ -22,6 +22,7 @@ class ForensicLabJpegStressTest {
     fun jpegQualitySweepReportsRecoveryAndVisualCostAcrossSceneTypes() {
         val qualities = listOf(0.95f, 0.85f, 0.70f)
         val scenes = listOf("landscape-like", "soft-detail", "high-detail")
+        val failures = mutableListOf<String>()
         for (candidate in candidates) {
             for ((sceneIndex, sceneName) in scenes.withIndex()) {
                 val source = naturalisticScene(320, 240, seed = 1200 + sceneIndex, scene = sceneIndex)
@@ -36,6 +37,7 @@ class ForensicLabJpegStressTest {
                         "FORENSIC_LAB_REAL_JPEG candidate=${candidate.name} scene=$sceneName " +
                             "quality=$quality dimensions=${jpegMarked.width}x${jpegMarked.height} " +
                             "bits=$recovered/64 exact=${extracted.payload.contentEquals(payload)} " +
+                            "status=${if (extracted.payload.contentEquals(payload)) "PASS" else "FAIL"} " +
                             "MAE=${visual.meanAbsoluteError} PSNR_dB=${visual.peakSignalToNoiseRatioDb} " +
                             "changedFraction=${visual.changedChannelFraction} " +
                             "maxDelta=${visual.maximumChannelDelta} blocks=${extracted.blocksUsed}"
@@ -44,14 +46,22 @@ class ForensicLabJpegStressTest {
                     assertEquals(source.height, jpegMarked.height)
                     assertEquals(64, extracted.bitEvidence.size)
                     assertTrue(extracted.blocksUsed > 0)
+                    if (!extracted.payload.contentEquals(payload)) {
+                        failures += "${candidate.name}/$sceneName/JPEG-$quality recovered=$recovered/64"
+                    }
                 }
             }
         }
+        assertTrue(
+            "Exact JPEG payload recovery gate failed: ${failures.joinToString()}",
+            failures.isEmpty()
+        )
     }
 
     @Test
     fun cropResizeThenRealJpegPipelineIsReportedWithoutAssumingRecovery() {
         val source = naturalisticScene(320, 240, seed = 8821, scene = 2)
+        val failures = mutableListOf<String>()
         for (candidate in candidates) {
             val marked = candidate.embed(source, payload, strength = 18.0)
             val markedPipeline = ForensicLabJpegCodec.roundTrip(
@@ -66,12 +76,20 @@ class ForensicLabJpegStressTest {
                 "FORENSIC_LAB_CROP_RESIZE_JPEG candidate=${candidate.name} " +
                     "bits=${recoveredBits(payload, extracted.bitEvidence)}/64 " +
                     "exact=${extracted.payload.contentEquals(payload)} " +
+                    "status=${if (extracted.payload.contentEquals(payload)) "PASS" else "FAIL"} " +
                     "MAE=${visual.meanAbsoluteError} PSNR_dB=${visual.peakSignalToNoiseRatioDb} " +
                     "changedFraction=${visual.changedChannelFraction} maxDelta=${visual.maximumChannelDelta}"
             )
             assertEquals(180, markedPipeline.width)
             assertEquals(135, markedPipeline.height)
+            if (!extracted.payload.contentEquals(payload)) {
+                failures += "${candidate.name}/crop-resize-JPEG recovered=${recoveredBits(payload, extracted.bitEvidence)}/64"
+            }
         }
+        assertTrue(
+            "Exact crop+resize+JPEG payload recovery gate failed: ${failures.joinToString()}",
+            failures.isEmpty()
+        )
     }
 
     @Test
@@ -94,7 +112,13 @@ class ForensicLabJpegStressTest {
             println(
                 "FORENSIC_LAB_JPEG_UNMARKED candidate=${candidate.name} controls=32 " +
                     "exactPayloadMatches=$exactMatches agreementsAtLeast56=$agreementsAtLeast56 " +
-                    "maximumBitAgreement=$maximumAgreement/64"
+                    "maximumBitAgreement=$maximumAgreement/64 " +
+                    "status=${if (exactMatches == 0) "PASS" else "FAIL"}"
+            )
+            assertEquals(
+                "False exact payload match on unmarked JPEG controls for ${candidate.name}",
+                0,
+                exactMatches
             )
             assertTrue(maximumAgreement in 0..64)
         }
