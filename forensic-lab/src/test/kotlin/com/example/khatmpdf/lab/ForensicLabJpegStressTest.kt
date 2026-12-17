@@ -1,5 +1,6 @@
 package com.example.khatmpdf.lab
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +47,12 @@ class ForensicLabJpegStressTest {
                     assertEquals(source.height, jpegMarked.height)
                     assertEquals(64, extracted.bitEvidence.size)
                     assertTrue(extracted.blocksUsed > 0)
+                    assertArrayEquals(
+                        "Marked direct JPEG must recover the complete payload for " + candidate.name +
+                            ", quality=" + quality + ", scene=" + sceneName,
+                        payload,
+                        extracted.payload
+                    )
                     if (!extracted.payload.contentEquals(payload)) {
                         failures += "${candidate.name}/$sceneName/JPEG-$quality recovered=$recovered/64"
                     }
@@ -120,6 +127,8 @@ class ForensicLabJpegStressTest {
                 0,
                 exactMatches
             )
+            assertEquals("Unmarked JPEG controls must not decode to the planted payload: " + candidate.name, 0, exactMatches)
+            assertEquals("Unmarked JPEG controls must remain below 56/64 agreement: " + candidate.name, 0, agreementsAtLeast56)
             assertTrue(maximumAgreement in 0..64)
         }
     }
