@@ -119,8 +119,8 @@ This pass still does not test real JPEG encoding, screenshots from Android, PDF 
 The next randomized synthetic pass adds:
 - crop boundaries deliberately placed inside 8x8 carrier blocks using non-zero pixel offsets;
 - a separate phase search that tests pixel offsets across the transformed carrier-cell width, reconstructing only complete observed cells onto the canonical grid;
-- paired crop-only and nearest-neighbour crop-plus-resize fixtures for two offset configurations per candidate;
-- 32 deterministic unmarked synthetic controls per candidate, each passed through the same block-placement search used by the earlier marked-crop pass;
+- paired crop-only and nearest-neighbour crop-plus-resize fixtures for four distinct sub-block offset configurations per candidate;
+- 32 deterministic unmarked synthetic controls per candidate, mixing structured synthetic gradients with seeded random-texture rasters, each passed through the same block-placement search used by the earlier marked-crop pass;
 - reporting of exact payload matches, controls with at least 56/64 bit agreement, and maximum bit agreement.
 
 The sub-block phase test constrains the canonical block-origin range to a small envelope based on the generated fixture coordinates; it is a controlled synchronization experiment, not a fully blind search over all possible image geometry. Phase hypotheses are sampled at one-pixel increments in the transformed image; fractional phase after resizing is still approximated and is not a subpixel-accurate estimator. The resized fixtures use nearest-neighbour resampling and are not screenshots or JPEG encodes.
