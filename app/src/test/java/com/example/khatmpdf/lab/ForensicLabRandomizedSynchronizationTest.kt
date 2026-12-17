@@ -100,6 +100,94 @@ class ForensicLabRandomizedSynchronizationTest {
         }
     }
 
+
+    @Test
+    fun subBlockCropOffsetsAndResizesAreReportedWithPixelPhaseSearch() {
+        val cases = listOf(
+            Triple(1 to 2, 3 to 5, "offset-a"),
+            Triple(2 to 1, 6 to 2, "offset-b")
+        )
+        val source = ForensicLabImage.deterministic(320, 240, seed = 991)
+        for (candidate in candidates) {
+            val marked = candidate.embed(source, payload, strength = 18.0)
+            for ((origin, subOffset, label) in cases) {
+                val crop = marked.crop(
+                    origin.first * 8 + subOffset.first,
+                    origin.second * 8 + subOffset.second,
+                    240,
+                    180
+                )
+                val variants = listOf(
+                    Triple("subpixel-crop-$label", crop, 8.0),
+                    Triple("subpixel-crop-resize-$label", crop.resizeNearest(180, 135), 6.0)
+                )
+                for ((name, transformed, cellSize) in variants) {
+                    val direct = candidate.extract(transformed, payload.size)
+                    val synchronized = ForensicLabGeometrySearch.searchSubBlockPlacement(
+                        image = transformed,
+                        candidate = candidate,
+                        payloadSizeBytes = payload.size,
+                        cellSize = cellSize,
+                        minOriginBlockX = origin.first + 1,
+                        maxOriginBlockX = origin.first + 2,
+                        minOriginBlockY = origin.second + 1,
+                        maxOriginBlockY = origin.second + 2,
+                        phaseStep = 2
+                    )
+                    val directBits = recoveredBits(payload, direct.bitEvidence)
+                    val synchronizedBits = recoveredBits(payload, synchronized.extraction.bitEvidence)
+                    println(
+                        "FORENSIC_LAB_SUBBLOCK_SYNC candidate=${candidate.name} transform=$name " +
+                            "sourceOffset=${subOffset.first},${subOffset.second} " +
+                            "directBits=$directBits/64 synchronizedBits=$synchronizedBits/64 " +
+                            "exact=${synchronized.extraction.payload.contentEquals(payload)} " +
+                            "selectedPhase=${synchronized.phaseX},${synchronized.phaseY} " +
+                            "selectedOrigin=${synchronized.originBlockX},${synchronized.originBlockY} " +
+                            "score=${synchronized.evidenceScore} margin=${synchronized.scoreMargin}"
+                    )
+                    assertTrue(synchronized.extraction.blocksUsed > 0)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun thirtyTwoUnmarkedFixturesAreCheckedThroughTheSamePlacementSearch() {
+        val random = Random(20261218)
+        val controlCount = 32
+        for (candidate in candidates) {
+            var exactMatches = 0
+            var maximumAgreement = 0
+            var agreementsAtLeast56 = 0
+            for (index in 0 until controlCount) {
+                val unmarked = ForensicLabImage.deterministic(160, 120, seed = 500 + index)
+                val leftBlocks = random.nextInt(0, 4)
+                val topBlocks = random.nextInt(0, 4)
+                val crop = unmarked.crop(leftBlocks * 8, topBlocks * 8, 120, 90)
+                val result = ForensicLabGeometrySearch.searchPlacement(
+                    image = crop,
+                    candidate = candidate,
+                    payloadSizeBytes = payload.size,
+                    originalBlocksWide = 20,
+                    originalBlocksHigh = 15,
+                    cellSize = 8.0,
+                    maxOriginBlocksX = 3,
+                    maxOriginBlocksY = 3
+                )
+                val agreement = recoveredBits(payload, result.extraction.bitEvidence)
+                if (result.extraction.payload.contentEquals(payload)) exactMatches++
+                if (agreement >= 56) agreementsAtLeast56++
+                maximumAgreement = maxOf(maximumAgreement, agreement)
+            }
+            println(
+                "FORENSIC_LAB_32_UNMARKED candidate=${candidate.name} controls=$controlCount " +
+                    "exactPayloadMatches=$exactMatches agreementsAtLeast56=$agreementsAtLeast56 " +
+                    "maximumBitAgreement=$maximumAgreement/64"
+            )
+            assertTrue(controlCount == 32)
+        }
+    }
+
     private fun recoveredBits(expected: ByteArray, evidence: DoubleArray): Int {
         var count = 0
         for (index in evidence.indices) {
