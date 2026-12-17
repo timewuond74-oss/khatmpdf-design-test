@@ -58,6 +58,9 @@ jobs:
           echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: Run isolated JVM unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+
       - name: Build release APK
         if: inputs.build_type == 'release'
         run: gradle --no-daemon :app:assembleRelease
