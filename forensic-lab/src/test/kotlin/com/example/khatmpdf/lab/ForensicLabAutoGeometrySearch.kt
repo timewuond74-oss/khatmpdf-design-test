@@ -145,7 +145,7 @@ internal object ForensicLabAutoGeometrySearch {
         samplesPerBit: Int
     ): Double? {
         val bitCount = payloadSizeBytes * 8
-        val buckets = Array(bitCount) { ArrayList<IntArray>(samplesPerBit) }
+        val buckets = Array(bitCount) { ArrayList<Pair<Int, IntArray>>(samplesPerBit) }
         for (row in 0 until rows) {
             val top = phaseY + (row * cellSize).roundToInt()
             val bottom = phaseY + ((row + 1) * cellSize).roundToInt()
@@ -157,7 +157,7 @@ internal object ForensicLabAutoGeometrySearch {
                 val sourceBlockIndex = (originY + row) * originalBlocksWide + originX + column
                 val bucket = buckets[sourceBlockIndex % bitCount]
                 if (bucket.size < samplesPerBit) {
-                    bucket += resampleCell(image, left, top, right, bottom)
+                    bucket += sourceBlockIndex to resampleCell(image, left, top, right, bottom)
                 }
             }
         }
@@ -167,9 +167,12 @@ internal object ForensicLabAutoGeometrySearch {
         val sampledWidth = bitCount * 8
         val sampledHeight = balancedCount * 8
         val pixels = IntArray(sampledWidth * sampledHeight) { 0xff808080.toInt() }
+        val sourceIndices = IntArray(bitCount * balancedCount)
+        var sampleBlockIndex = 0
         for (sample in 0 until balancedCount) {
             for (bit in 0 until bitCount) {
-                val block = buckets[bit][sample]
+                val (sourceBlockIndex, block) = buckets[bit][sample]
+                sourceIndices[sampleBlockIndex++] = sourceBlockIndex
                 val left = bit * 8
                 val top = sample * 8
                 for (y in 0 until 8) {
@@ -177,9 +180,10 @@ internal object ForensicLabAutoGeometrySearch {
                 }
             }
         }
-        val extraction = candidate.extract(
+        val extraction = candidate.extractIndexed(
             ForensicLabImage(sampledWidth, sampledHeight, pixels),
-            payloadSizeBytes
+            payloadSizeBytes,
+            sourceIndices
         )
         return extraction.bitEvidence.map { abs(it) }.average()
     }
