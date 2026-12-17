@@ -44,8 +44,13 @@ jobs:
           curl --fail --location --retry 3 https://upload.wikimedia.org/wikipedia/commons/b/b8/Landscape_picture.JPG --output forensic-lab/src/test/resources/forensic-lab/Landscape_picture.JPG
           echo 'a4497b15c39457c4bac83f960a0de8b6de7c252e  forensic-lab/src/test/resources/forensic-lab/Landscape_picture.JPG' | sha1sum --check
 
-      - name: Run isolated forensic JVM lab and Android unit tests
-        run: gradle --no-daemon :forensic-lab:test :app:testDebugUnitTest
+      - name: Run isolated forensic JVM lab
+        id: forensic_lab
+        continue-on-error: true
+        run: gradle --no-daemon :forensic-lab:test
+
+      - name: Run Android unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug
@@ -71,3 +76,13 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Enforce forensic lab acceptance gate
+        if: always()
+        env:
+          FORENSIC_LAB_OUTCOME: ${{ steps.forensic_lab.outcome }}
+        run: |
+          if [ "$FORENSIC_LAB_OUTCOME" != "success" ]; then
+            echo "::error::Forensic lab acceptance gate failed. Review forensic-lab test reports."
+            exit 1
+          fi
