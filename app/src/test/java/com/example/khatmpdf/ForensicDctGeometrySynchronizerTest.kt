@@ -10,16 +10,16 @@ class ForensicDctGeometrySynchronizerTest {
     @Test
     fun recoversMarkedCropWithNonZeroDctGridPhaseAndOriginalRowStride() {
         val id = "A1B2C3D4"
-        val original = raster(320, 240)
+        val original = raster(640, 480)
         val marked = ForensicDctCarrierCore.embedSpreadSpectrum(original, id, strength = 18.0)
 
         // Simulate a crop beginning 3 pixels right and 5 pixels down from
         // the original origin. Its first complete DCT block begins at (5, 3).
-        val crop = crop(marked, left = 3, top = 5, width = 314, height = 235)
+        val crop = crop(marked, left = 3, top = 5, width = 634, height = 475)
         val result = ForensicDctGeometrySynchronizer.synchronizeSpreadSpectrum(
             image = crop,
-            rowStrideCandidates = intArrayOf(40),
-            sequenceOffsetCandidates = intArrayOf(41),
+            rowStrideCandidates = intArrayOf(80),
+            sequenceOffsetCandidates = intArrayOf(81),
             phaseCandidatesX = intArrayOf(5),
             phaseCandidatesY = intArrayOf(3)
         )
@@ -28,8 +28,8 @@ class ForensicDctGeometrySynchronizerTest {
         assertEquals(id, result!!.verifiedRecipient.recipientId)
         assertEquals(5, result.geometry.pixelPhaseX)
         assertEquals(3, result.geometry.pixelPhaseY)
-        assertEquals(40, result.geometry.sequenceRowStrideMod)
-        assertEquals(41, result.geometry.sequenceOffset)
+        assertEquals(80, result.geometry.sequenceRowStrideMod)
+        assertEquals(81, result.geometry.sequenceOffset)
     }
 
     private fun crop(
