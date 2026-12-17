@@ -65,7 +65,6 @@ class MainActivity : Activity() {
     private lateinit var imagePreviewImage: ImageView
     private lateinit var imagePreviewHint: TextView
     private val imagePreviewRequest = AtomicInteger(0)
-    private lateinit var status: TextView
     private lateinit var watermarkText: EditText
     private lateinit var previewImage: ImageView
     private lateinit var previewHint: TextView
@@ -73,7 +72,6 @@ class MainActivity : Activity() {
     private lateinit var selectedImageNameLabel: TextView
     private lateinit var generateButton: Button
     private var selectedName = "document.pdf"
-    private lateinit var imageSelectionStatus: TextView
     private lateinit var imageProtectButton: Button
     private lateinit var dictionaryCodeStatus: TextView
     private var imageScreenActive = false
@@ -131,7 +129,6 @@ class MainActivity : Activity() {
                 watermarkText.setText(state.getString(STATE_RECIPIENT_TEXT).orEmpty())
                 selectedNameLabel.text = if (inputUri == null) "اسم الملف: لم يتم اختيار ملف" else "اسم الملف: $selectedName"
                 if (inputUri != null) {
-                    status.text = "تم اختيار الملف: $selectedName"
                     refreshPreview()
                 }
             }
@@ -139,7 +136,6 @@ class MainActivity : Activity() {
                 buildImagesScreen()
                 watermarkText.setText(state.getString(STATE_RECIPIENT_TEXT).orEmpty())
                 selectedImageNameLabel.text = if (selectedImageUris.isEmpty()) "اسم الصورة: لم يتم اختيار صورة" else "اسم الصورة: $selectedImageName"
-                updateImageSelectionLabel(selectedImageUris.size)
                 if (selectedImageUris.isNotEmpty()) refreshImagePreview()
             }
             "recipients" -> showRecipientRegistryScreen()
@@ -263,7 +259,7 @@ class MainActivity : Activity() {
         scroll.addView(content)
 
         val pick = primaryButton("اختيار ملف PDF")
-        content.addView(pick, buttonWrap())
+        content.addView(pick, matchWrap().apply { topMargin = dp(8) })
         pick.setOnClickListener {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -272,9 +268,6 @@ class MainActivity : Activity() {
             }
             startActivityForResult(intent, PICK_PDF)
         }
-        status = valueLabel("")
-        content.addView(status)
-
         previewImage = ImageView(this).apply {
             setBackgroundColor(Color.WHITE)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -317,7 +310,7 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable?) {}
         })
         generateButton = primaryButton("إنشاء ومشاركة PDF")
-        content.addView(generateButton, buttonWrap())
+        content.addView(generateButton, matchWrap())
         generateButton.setOnClickListener { prepareOutput() }
 
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -392,13 +385,13 @@ class MainActivity : Activity() {
         root.addView(images, matchWrap())
         images.setOnClickListener { buildImagesScreen() }
         val inspect = coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
-        root.addView(inspect, buttonWrap())
+        root.addView(inspect, matchWrap())
         inspect.setOnClickListener { showEnginePendingDialog() }
         val croppedScreenshotExtract = coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
-        root.addView(croppedScreenshotExtract, buttonWrap())
+        root.addView(croppedScreenshotExtract, matchWrap())
         croppedScreenshotExtract.setOnClickListener { showEnginePendingDialog() }
         val registry = coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
-        root.addView(registry, buttonWrap())
+        root.addView(registry, matchWrap())
         registry.setOnClickListener { showRecipientRegistryScreen() }
         setContentView(scroll)
     }
@@ -540,7 +533,7 @@ class MainActivity : Activity() {
         content.addView(formActions, matchWrap())
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val listToggle = coloredSecondaryButton("إظهار قائمة المستلمين", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
-        content.addView(listToggle, buttonWrap())
+        content.addView(listToggle, matchWrap())
         list.visibility = View.GONE
         listToggle.setOnClickListener {
             val showing = list.visibility != View.VISIBLE
@@ -618,9 +611,6 @@ class MainActivity : Activity() {
             }
             startActivityForResult(intent, PICK_IMAGES)
         }
-        imageSelectionStatus = valueLabel("")
-        content.addView(imageSelectionStatus)
-
         imagePreviewImage = ImageView(this).apply {
             setBackgroundColor(Color.WHITE)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -659,8 +649,8 @@ class MainActivity : Activity() {
         })
 
         imageProtectButton = primaryButton("إنشاء ومشاركة الصورة")
-        content.addView(imageProtectButton, buttonWrap())
-        imageProtectButton.setOnClickListener { prepareImagesOutput(imageSelectionStatus, imageProtectButton) }
+        content.addView(imageProtectButton, matchWrap())
+        imageProtectButton.setOnClickListener { prepareImagesOutput() }
 
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -816,7 +806,6 @@ class MainActivity : Activity() {
         runOnUiThread { processingDialog?.dismiss(); processingDialog = null; processingBar = null; processingLabel = null }
     }
 
-    private fun buttonWrap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER; bottomMargin = dp(8) }
 
     private fun matchWrap() = LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         bottomMargin = dp(8)
@@ -868,7 +857,6 @@ class MainActivity : Activity() {
             } catch (_: Exception) {}
             selectedImageName = queryDisplayName(uri) ?: "image"
             selectedImageNameLabel.text = "اسم الصورة: $selectedImageName"
-            updateImageSelectionLabel(1)
             refreshImagePreview()
             return
         }
@@ -880,7 +868,6 @@ class MainActivity : Activity() {
             } catch (_: Exception) {}
             selectedName = queryDisplayName(uri) ?: "document.pdf"
             selectedNameLabel.text = "اسم الملف: $selectedName"
-            status.text = "تم اختيار الملف: $selectedName"
             previewHint.text = "جارٍ إنشاء المعاينة..."
             refreshPreview()
         }
@@ -892,12 +879,6 @@ class MainActivity : Activity() {
             .setMessage("تم فصل المحركات السابقة ومساراتها. لن تُنفّذ الحماية أو عملية الاستخراج حتى اكتمال المحرك الجديد واختباره؛ لذلك لن ينشئ التطبيق ملفات غير محمية على أنها محمية.")
             .setPositiveButton("حسناً", null)
             .show()
-    }
-
-    private fun updateImageSelectionLabel(count: Int) {
-        if (::imageSelectionStatus.isInitialized && imageScreenActive) {
-            imageSelectionStatus.text = if (count == 0) "" else "تم اختيار صورة واحدة: $selectedImageName"
-        }
     }
 
     private fun queryDisplayName(uri: Uri): String? {
@@ -932,14 +913,13 @@ class MainActivity : Activity() {
         return false
     }
 
-    private fun prepareImagesOutput(imageStatus: TextView, button: Button) {
+    private fun prepareImagesOutput() {
         if (!validateRecipientBeforeProtection()) return
         if (!ensureLicense()) return
         if (selectedImageUris.isEmpty()) {
             toast("اختر صورة أولاً")
             return
         }
-        imageStatus.text = "محرك الحماية الجديد قيد الإعداد؛ لم يتم إنشاء ملف."
         showEnginePendingDialog()
     }
 
@@ -1060,7 +1040,6 @@ class MainActivity : Activity() {
                     ?: throw IllegalStateException("تعذر إنشاء ملف الصورة")
                 input.use { src -> output.use { dst -> src.copyTo(dst) } }
                 runOnUiThread {
-                    imageSelectionStatus.text = "تم حفظ الصورة المحمية بنجاح"
                     toast("تم حفظ الصورة المحمية بنجاح")
                 }
             } catch (e: Exception) {
@@ -1170,7 +1149,6 @@ class MainActivity : Activity() {
             toast("اختر ملف PDF أولاً")
             return
         }
-        status.text = "محرك حماية PDF الجديد قيد الإعداد؛ لم يتم إنشاء ملف."
         showEnginePendingDialog()
     }
 
@@ -1211,7 +1189,6 @@ class MainActivity : Activity() {
                 val output = contentResolver.openOutputStream(destination, "w") ?: throw IllegalStateException("تعذر إنشاء الملف")
                 input.use { src -> output.use { dst -> src.copyTo(dst) } }
                 runOnUiThread {
-                    status.text = "تم حفظ الملف باسم: " + selectedName
                     toast("تم حفظ نسخة PDF بنجاح")
                 }
             } catch (e: Exception) {
