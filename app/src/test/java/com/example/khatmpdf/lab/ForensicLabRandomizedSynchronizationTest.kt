@@ -132,7 +132,7 @@ class ForensicLabRandomizedSynchronizationTest {
                         maxOriginBlockX = origin.first + 2,
                         minOriginBlockY = origin.second + 1,
                         maxOriginBlockY = origin.second + 2,
-                        phaseStep = 2
+                        phaseStep = 1
                     )
                     val directBits = recoveredBits(payload, direct.bitEvidence)
                     val synchronizedBits = recoveredBits(payload, synchronized.extraction.bitEvidence)
