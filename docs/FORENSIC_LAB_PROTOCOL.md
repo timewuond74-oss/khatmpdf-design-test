@@ -101,3 +101,15 @@ Important limitations:
 - It remains in test sources only and is not connected to app functionality.
 
 The first pass is intended to answer whether recovering the block lattice materially improves the existing candidates under controlled crop/resize fixtures. It does not establish robustness on screenshots, JPEG files, PDFs, or real devices.
+
+## Randomized synthetic synchronization pass
+
+A follow-up test-only pass now adds:
+- deterministic-seed randomized crop placements at different block-aligned x/y offsets, rather than assuming every crop is centered;
+- a bounded placement search over the possible canonical grid origins in the fixture envelope;
+- paired crop-only and crop-plus-resize cases at their respective synthetic cell scales;
+- unmarked synthetic controls evaluated through the same placement search, reporting exact payload matches and maximum bit agreement.
+
+The crop placements are randomized synthetic fixtures, not user photographs. Offsets are currently block-aligned and constrained to a small 0..3 block search window; this does not test arbitrary sub-block crop phase, rotation, perspective, or unknown scale. The resize is nearest-neighbour, not a phone screenshot pipeline. The control set is intentionally small and is not a statistically representative false-positive study. Exact matches and bit agreement are reported as observations only; the evidence score is not confidence.
+
+This pass still does not test real JPEG encoding, screenshots from Android, PDF rendering, social-media recompression, or physical-device capture. No production code, payload, CRC, FEC, registry, license, backup, or app UI is changed.
