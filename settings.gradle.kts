@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "ProtectionImagesDocuments"
-include(":app")
+include(":app", ":forensic-lab")
