@@ -1,6 +1,6 @@
 # Isolated forensic-engine laboratory
 
-Status: baseline harness only; no carrier, embedding, synchronization, or extraction algorithm is implemented.
+Status: baseline harness plus experimental test-only DCT carrier candidates. No production watermarking or extraction algorithm is implemented.
 
 ## Scope and safety boundaries
 
@@ -9,12 +9,12 @@ This laboratory lives under the app's test source set. It does not run in the in
 It must remain:
 - offline-only;
 - independent from the recipient registry, licensing, backup, and UI;
-- compatible with the retained eight-byte recipient payload and sevenfold FEC contract;
+- compatible with the retained eight-byte recipient payload and sevenfold FEC contract, without changing either;
 - isolated from all removed legacy carrier/extraction implementations.
 
 No candidate may be described as successful until it has passed the image-quality and extraction gates below on both synthetic and representative real-world samples.
 
-## Baseline harness currently present
+## Baseline harness
 
 - Deterministic synthetic raster generation.
 - Exact crop operation.
@@ -23,56 +23,63 @@ No candidate may be described as successful until it has passed the image-qualit
 - Image-difference metrics: mean absolute channel error, PSNR, changed-channel fraction, and maximum channel delta.
 - Unit tests for fixture repeatability, geometry, lossy-approximation behavior, and metric sanity.
 
-The quantization approximation is only a deterministic stress transform. Real JPEG compatibility must later be tested with an actual JPEG codec in an Android-compatible instrumentation environment or another explicitly validated codec. These tests validate test-data and measurement primitives only; they do not demonstrate hidden marking, successful payload recovery, screenshot survival, or recipient identification.
+The quantization approximation is only a deterministic stress transform. Real JPEG compatibility must later be tested with an actual JPEG codec in an Android-compatible instrumentation environment or another explicitly validated codec.
 
-## Candidate adapter boundary (future test-only code)
+## Experimental candidate adapters
 
-Each candidate will be adapted behind a test-only interface with:
-- input raster and immutable payload bytes;
-- output raster, with dimensions preserved;
-- extraction result containing raw bit evidence, synchronization diagnostics, and candidate regions;
-- deterministic seed/configuration for reproducibility.
+Two deliberately small test-only baselines now exist:
 
-Candidate implementations must not call the production UI, registry, license, backup, or storage layers. The production payload codec and FEC are invoked only at the explicit encode/decode boundary; their formats are not changed by this laboratory.
+1. **DCT differential pair:** each 8x8 block encodes one repeated payload bit by forcing the signed difference between a selected pair of mid-frequency DCT coefficients.
+2. **DCT spread spectrum:** each 8x8 block spreads one repeated payload bit over a fixed set of mid-frequency DCT coefficients using a deterministic pseudo-noise polarity sequence.
 
-## Evaluation matrix
+Both candidates:
+- accept an immutable byte payload and explicit strength;
+- preserve raster dimensions;
+- report signed accumulated evidence per bit and number of blocks read;
+- use the same 8x8 luminance block transform and the same test fixtures;
+- do not implement geometric synchronization, crop-origin search, rotation correction, payload FEC, CRC, registry lookup, or recipient assignment.
 
-Run each candidate against the same deterministic fixtures and record every result:
+These are comparison probes, not the final proposed production architecture. In particular, their block grid is anchored at the top-left; crop and resize tests are expected to expose synchronization weaknesses rather than imply recovery.
 
-1. Untouched encoded raster.
-2. Crop retaining 90%, 75%, and 50% of each dimension, with center and off-centre crop positions.
-3. Resize to 50%, 75%, 125%, and 150% of original dimensions.
-4. Lossy quantization approximation at configured strengths, clearly labeled as simulated and not JPEG.
-5. Combined crop + resize + lossy approximation.
-6. Small rotations and screenshot-like resampling, added as deterministic transforms before candidate evaluation.
-7. Actual JPEG encode/decode using a separately validated codec; not covered by the current JVM baseline tests.
+## Comparison matrix
 
-The matrix is a test plan, not a claim that every transformation is recoverable. Results must distinguish complete recovery, partial evidence, insufficient evidence, and false match.
+Run each candidate against the same deterministic fixtures and record:
+1. Untouched marked raster (direct extraction baseline).
+2. Center crop retaining 75% of each dimension.
+3. Resize to 75% of original dimensions.
+4. Deterministic lossy quantization approximation at a named strength (not JPEG).
+5. Combined crop + resize + quantization approximation.
+6. Unmarked control raster to check this fixed fixture does not trivially decode to the selected payload.
 
-## Required reporting
+The current JVM tests execute these cases and verify result shape and deterministic behavior. They do not yet produce statistically meaningful robustness rates, confidence calibration, or a false-positive rate. Do not interpret a single unmarked control as proof of zero false positives.
+
+## Required reporting for the next evaluation pass
 
 For every candidate/configuration record:
 - fixture and transform identifiers;
-- source/output dimensions and compression parameters;
+- source/output dimensions and transform parameters;
 - MAE, PSNR, changed-channel fraction, and maximum channel delta;
-- synchronization success and localization error;
+- recovered bit count and per-bit evidence distribution;
 - number of candidate, usable, and damaged regions;
-- per-bit evidence strength and final CRC outcome;
 - exact extraction status and elapsed time;
 - memory use where measurable;
-- false-positive results on unmarked controls.
+- false-positive results over a representative unmarked corpus.
 
-Confidence remains uncalibrated and must be null until evaluated against a representative held-out corpus. CRC success alone is not sufficient evidence to assign a recipient if localization or evidence quality is weak.
+Confidence remains uncalibrated and must be null until evaluated against a representative held-out corpus. A matching byte sequence alone is not sufficient evidence to assign a recipient.
 
 ## Acceptance gates before production integration
 
 1. **Visual invisibility:** blinded visual review plus quantitative metrics; no halos, visible patterns, text distortion, or layout changes.
-2. **Exact direct extraction:** every accepted original test sample returns the correct payload and passes CRC.
-3. **No false recipient:** unmarked controls and unrelated images never produce a recipient match.
+2. **Exact direct extraction:** every accepted original test sample returns the correct payload and passes the unchanged payload validation contract at the integration boundary.
+3. **No false recipient:** unmarked controls and unrelated images never produce a recipient match across a suitably large held-out corpus.
 4. **Robustness characterization:** crop, resize, actual JPEG, rotation, and combined transformations are reported separately; no universal guarantee is inferred from a subset.
 5. **Operational safety:** bounded memory, cancellation, monotonic progress, and safe failure without producing a deliverable marked file when verification fails.
-6. **PDF gate:** after image-candidate evaluation, every page is evaluated independently; one failed page rejects the whole PDF output.
+6. **PDF gate:** every page is evaluated independently; one failed page rejects the whole PDF output.
 
-## Next development increment
+## Explicit non-goals
 
-Implement the first test-only candidate adapters and transform matrix, then compare a local-frequency DCT candidate with a spread-spectrum candidate under identical fixtures. Candidate algorithms and parameters remain experimental until the acceptance gates are met. Do not modify production engine classes as part of that experiment.
+- No changes to app UI, production engine interfaces, registry, license, backup, storage, manifest, or networking.
+- No changes to the eight-byte payload, CRC, repetition/FEC, or interleaving contract.
+- No production integration and no merge to main.
+- No claim that screenshots or arbitrary crops are recoverable.
+
