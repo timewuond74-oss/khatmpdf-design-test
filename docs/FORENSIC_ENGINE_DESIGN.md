@@ -151,3 +151,19 @@ No numeric confidence threshold or channel weight is approved until it has been 
 
 ### 10.5 Implementation boundary
 This decision approves the extraction policy, not an incomplete production implementation. Test-only candidates remain test-only. Do not connect them directly to MainActivity or label them production engines. Implement the policy inside the already approved embedding, direct-extraction, and screenshot-recovery contracts; do not introduce additional engine families or restore legacy engines. Keep UI, licensing, recipient registry, backup, share/save, and storage behavior outside the signal algorithm.
+
+### 10.6 Implementation and latest CI evidence (2026-12-17)
+- Added `ForensicAdaptiveEvidencePolicy.kt`, a pure Kotlin decision coordinator. It runs Spread Spectrum first, skips Differential when primary FEC+CRC validation succeeds, requests Differential only on primary failure, and fuses calibrated per-bit log-likelihood arrays only when geometry keys and coded-bit mappings match. It rejects malformed/non-finite evidence and returns no recipient ID unless the existing FEC and CRC decoder verifies the eight-byte payload.
+- The coordinator requires an injected fusion implementation. No production calibration model or fusion weights are supplied; these must be learned and validated on representative held-out data. The helper is not yet connected to production image/PDF carrier implementations because those implementations do not yet exist.
+- Added unit tests for primary short-circuit, conditional Differential fallback, comparable-geometry fusion, non-comparable fallback, and rejection when no verified payload exists.
+- Fixed two Kotlin expression-body closing tokens in `MainActivity.kt` that prevented app compilation.
+- Fixed the geometry laboratory's phase-step validation: pixel phase steps may be as large as the largest searched cell size, matching the real-size test configuration.
+- Latest CI run on commit `9c220a71dfde251ac185ff94f2b753acb938c815`: the forensic lab compiled and ran 19 tests, with 2 remaining failures in crop+resize+JPEG recovery; Android unit tests passed; debug APK assembly and artifact upload passed. The overall workflow correctly remains failed because the forensic acceptance gate records the lab task's underlying failure. The APK artifact is a debug shell build and does not mean the still-pending protection/extraction UI actions are production-ready.
+
+Measured lab findings:
+- On the direct synthetic JPEG quality sweep, both experimental carriers recovered 64/64 bits. Differential had lower visual error (MAE approximately 2.27–2.88 and PSNR approximately 36.3–38.6 dB) than Spread Spectrum (MAE approximately 6.21–6.56 and PSNR approximately 29.7–30.2 dB) at the tested strength. These are test-only carrier measurements, not production quality guarantees.
+- On the tested crop+resize+real-JPEG pipelines, neither candidate recovered the full payload: the synthetic stress case produced 35/64 bits for Differential and 30/64 for Spread Spectrum; the public-domain photo case produced 26/64 and 34/64 respectively. These failures remain visible and continue to block the forensic acceptance gate.
+- The 923x638 geometry test now passes its block-aligned crop, resize, and JPEG case with Spread Spectrum at 64/64 bits, correctly identifying source block origin (16,10). Its unmarked counterpart does not reproduce the planted payload.
+- The tested 32-image unmarked synthetic JPEG control set produced zero exact payload matches for either candidate. This small corpus is not a statistical false-positive guarantee.
+
+Do not weaken or delete the two crop+resize+JPEG failure gates merely to obtain a green workflow. They identify a real current limitation that must be solved by carrier/synchronization work and retested.
