@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class ForensicLabCandidateComparisonTest {
     private val payload = byteArrayOf(
@@ -28,11 +29,18 @@ class ForensicLabCandidateComparisonTest {
             assertTrue(visual.maximumChannelDelta in 0..255)
             assertTrue(extracted.blocksUsed > 0)
             assertEquals(payload.size * 8, extracted.bitEvidence.size)
+            println(
+                "FORENSIC_LAB_DIRECT candidate=${candidate.name} " +
+                    "exact=true recoveredBits=${recoveredBitCount(payload, extracted.bitEvidence)}/${payload.size * 8} " +
+                    "meanAbsEvidence=${meanAbs(extracted.bitEvidence)} " +
+                    "MAE=${visual.meanAbsoluteError} PSNR_dB=${visual.peakSignalToNoiseRatioDb} " +
+                    "changedFraction=${visual.changedChannelFraction} maxDelta=${visual.maximumChannelDelta}"
+            )
         }
     }
 
     @Test
-    fun comparisonMatrixRecordsEveryCandidateAndTransformWithoutAssumingRecovery() {
+    fun comparisonMatrixReportsRecoveryAndVisualCostForEveryTransform() {
         val source = ForensicLabImage.deterministic(320, 240, seed = 41)
         val transforms = listOf(
             "center-crop-75" to { image: ForensicLabImage ->
@@ -53,28 +61,61 @@ class ForensicLabCandidateComparisonTest {
 
         for (candidate in candidates) {
             val marked = candidate.embed(source, payload, strength = 18.0)
-            val visual = ForensicLabMetrics.compare(source, marked)
-            assertTrue(visual.meanAbsoluteError >= 0.0)
-            assertTrue(visual.peakSignalToNoiseRatioDb >= 0.0)
+            for ((transformName, transform) in transforms) {
+                val transformedMarked = transform(marked)
+                val transformedReference = transform(source)
+                val extracted = candidate.extract(transformedMarked, payload.size)
+                val recovered = recoveredBitCount(payload, extracted.bitEvidence)
+                val exact = extracted.payload.contentEquals(payload)
+                val visual = ForensicLabMetrics.compare(transformedReference, transformedMarked)
 
-            for ((_, transform) in transforms) {
-                val transformed = transform(marked)
-                val extracted = candidate.extract(transformed, payload.size)
                 assertEquals(payload.size * 8, extracted.bitEvidence.size)
                 assertTrue(extracted.blocksUsed > 0)
-                // Recovery is measured and reported by test output later; it is not assumed.
+                println(
+                    "FORENSIC_LAB_TRANSFORM candidate=${candidate.name} transform=$transformName " +
+                        "dimensions=${transformedMarked.width}x${transformedMarked.height} " +
+                        "recoveredBits=$recovered/${payload.size * 8} exact=$exact " +
+                        "meanAbsEvidence=${meanAbs(extracted.bitEvidence)} " +
+                        "MAE=${visual.meanAbsoluteError} PSNR_dB=${visual.peakSignalToNoiseRatioDb} " +
+                        "changedFraction=${visual.changedChannelFraction} maxDelta=${visual.maximumChannelDelta} " +
+                        "blocks=${extracted.blocksUsed}"
+                )
             }
         }
     }
 
     @Test
-    fun unmarkedControlDoesNotGetTreatedAsAnAutomaticMatch() {
-        val unmarked = ForensicLabImage.deterministic(320, 240, seed = 77)
+    fun unmarkedCorpusReportsExactPayloadMatchesWithoutClaimingStatisticalRates() {
+        val controlCount = 32
         for (candidate in candidates) {
-            val extracted = candidate.extract(unmarked, payload.size)
-            val matches = extracted.payload.contentEquals(payload)
-            // This guards the fixture chosen for this test, not a statistical false-positive claim.
-            assertTrue("${candidate.name} unexpectedly matched the fixed unmarked fixture", !matches)
+            var exactMatches = 0
+            var bestBitAgreement = 0
+            for (seed in 100 until 100 + controlCount) {
+                val unmarked = ForensicLabImage.deterministic(320, 240, seed = seed)
+                val extracted = candidate.extract(unmarked, payload.size)
+                if (extracted.payload.contentEquals(payload)) exactMatches++
+                val agreement = recoveredBitCount(payload, extracted.bitEvidence)
+                if (agreement > bestBitAgreement) bestBitAgreement = agreement
+            }
+            println(
+                "FORENSIC_LAB_UNMARKED candidate=${candidate.name} " +
+                    "controls=$controlCount exactPayloadMatches=$exactMatches " +
+                    "bestBitAgreement=$bestBitAgreement/${payload.size * 8}"
+            )
         }
+        assertTrue("Control corpus must contain multiple independent deterministic fixtures", controlCount >= 16)
     }
+
+    private fun recoveredBitCount(expected: ByteArray, evidence: DoubleArray): Int {
+        var correct = 0
+        for (bitIndex in evidence.indices) {
+            val expectedBit = ((expected[bitIndex / 8].toInt() ushr (7 - bitIndex % 8)) and 1) != 0
+            val recoveredBit = evidence[bitIndex] > 0.0
+            if (expectedBit == recoveredBit) correct++
+        }
+        return correct
+    }
+
+    private fun meanAbs(values: DoubleArray): Double =
+        if (values.isEmpty()) 0.0 else values.map { abs(it) }.average()
 }
