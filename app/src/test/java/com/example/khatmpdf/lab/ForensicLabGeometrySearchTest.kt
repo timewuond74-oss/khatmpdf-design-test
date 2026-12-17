@@ -28,8 +28,8 @@ class ForensicLabGeometrySearchTest {
                     candidate = candidate,
                     payloadSizeBytes = payload.size,
                     minCellSize = 6.0,
-                    maxCellSize = 11.0,
-                    cellSizeStep = 2.5
+                    maxCellSize = 8.0,
+                    cellSizeStep = 2.0
                 )
                 val baselineBits = recoveredBits(payload, baseline.bitEvidence)
                 val synchronizedBits = recoveredBits(payload, synchronized.extraction.bitEvidence)
@@ -41,7 +41,7 @@ class ForensicLabGeometrySearchTest {
                         "score=${synchronized.evidenceScore} margin=${synchronized.scoreMargin}"
                 )
                 assertTrue(synchronized.extraction.blocksUsed > 0)
-                assertTrue(synchronized.cellSize in 6.0..11.0)
+                assertTrue(synchronized.cellSize in 6.0..8.0)
                 assertTrue(synchronized.evidenceScore >= 0.0)
             }
         }
