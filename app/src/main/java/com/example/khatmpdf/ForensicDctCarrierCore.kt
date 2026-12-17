@@ -142,7 +142,10 @@ internal object ForensicDctCarrierCore {
                     ForensicDctChannel.SPREAD_SPECTRUM -> {
                         for (i in spreadCarriers.indices) {
                             val (u, v) = spreadCarriers[i]
-                            coeff[v][u] += polarity * strength * pn(blockIndex, i)
+                            // The carrier sequence repeats with the 448-bit coded frame.
+                            // Extraction addresses the same frame slot, so PN must
+                            // use that slot rather than the unbounded raster block index.
+                            coeff[v][u] += polarity * strength * pn(blockIndex % CODED_BITS, i)
                         }
                     }
                     ForensicDctChannel.DIFFERENTIAL -> {
