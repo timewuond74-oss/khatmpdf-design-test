@@ -48,14 +48,9 @@ import android.widget.Toast
 import java.util.concurrent.Executors
 import java.io.File
 import java.io.FileOutputStream
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
-import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
@@ -96,8 +91,6 @@ class MainActivity : Activity() {
         private const val PICK_IMAGES = 102
         private const val SHARE_OR_SAVE = 103
         private const val SHARE_OR_SAVE_IMAGE = 104
-        private const val PICK_FORENSIC_FILE = 105
-        private const val PICK_CROPPED_SCREENSHOT = 107
         private const val EXPORT_RECIPIENT_BACKUP = 108
         private const val IMPORT_RECIPIENT_BACKUP = 109
         private const val STATE_SCREEN = "state_screen"
@@ -400,25 +393,10 @@ class MainActivity : Activity() {
         images.setOnClickListener { buildImagesScreen() }
         val inspect = coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(inspect, matchWrap())
-        inspect.setOnClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf"))
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivityForResult(intent, PICK_FORENSIC_FILE)
-        }
+        inspect.setOnClickListener { showEnginePendingDialog() }
         val croppedScreenshotExtract = coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(croppedScreenshotExtract, matchWrap())
-        croppedScreenshotExtract.setOnClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/*"
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivityForResult(intent, PICK_CROPPED_SCREENSHOT)
-        }
+        croppedScreenshotExtract.setOnClickListener { showEnginePendingDialog() }
         val registry = coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
         root.addView(registry, matchWrap())
         registry.setOnClickListener { showRecipientRegistryScreen() }
@@ -879,14 +857,6 @@ class MainActivity : Activity() {
             saveSharedImageTo(data.data!!)
             return
         }
-        if (requestCode == PICK_FORENSIC_FILE && data.data != null) {
-            inspectForensicFile(data.data!!)
-            return
-        }
-        if (requestCode == PICK_CROPPED_SCREENSHOT && data.data != null) {
-            extractCroppedScreenshotForensicMark(data.data!!)
-            return
-        }
         if (requestCode == PICK_IMAGES && data.data != null) {
             val uri = data.data!!
             selectedImageUris.clear()
@@ -914,103 +884,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun inspectForensicFile(uri: Uri, croppedScreenshot: Boolean = false) {
-        val title = if (croppedScreenshot) "جارٍ تحليل لقطة الشاشة" else "جارٍ فحص الملف"
-        statusMessage("جارٍ فحص الملف والبحث عن البصمة المكانية...")
-        beginProcessing("تهيئة محرك الاستخراج...", title)
-        executor.execute {
-            var found: ForensicSpatialEngine.ScanResult? = null
-            var pagesChecked = 0
-            var failure: String? = null
-            try {
-                val mime = contentResolver.getType(uri).orEmpty()
-                val isPdf = mime == "application/pdf" || queryDisplayName(uri)?.endsWith(".pdf", true) == true
-                if (isPdf) {
-                    updateProcessing(3, "فتح ملف PDF وقراءة عدد الصفحات...")
-                    val pfd = contentResolver.openFileDescriptor(uri, "r")
-                        ?: throw IllegalStateException("تعذر فتح ملف PDF")
-                    val renderer = PdfRenderer(pfd)
-                    try {
-                        if (renderer.pageCount == 0) throw IllegalStateException("ملف PDF لا يحتوي على صفحات")
-                        for (index in 0 until renderer.pageCount) {
-                            val pageBase = 8 + (index * 88 / renderer.pageCount)
-                            val pageEnd = 8 + ((index + 1) * 88 / renderer.pageCount)
-                            val pageSpan = max(1, pageEnd - pageBase)
-                            updateProcessing(pageBase, "تجهيز الصفحة ${index + 1} من ${renderer.pageCount}...")
-                            val page = renderer.openPage(index)
-                            try {
-                                val bitmap = renderForensicPage(page, 2000)
-                                try {
-                                    pagesChecked++
-                                    updateProcessing(pageBase, "تحليل البصمة في الصفحة ${index + 1}...")
-                                    found = ForensicSpatialEngine.extractPdf(bitmap) { percent ->
-                                        updateProcessing(
-                                            pageBase + (percent * pageSpan / 100),
-                                            "تحليل الصفحة ${index + 1} من ${renderer.pageCount}: ${percent}%"
-                                        )
-                                    }
-                                    if (found != null) break
-                                } finally { bitmap.recycle() }
-                            } finally { page.close() }
-                        }
-                    } finally { renderer.close(); pfd.close() }
-                } else {
-                    updateProcessing(8, if (croppedScreenshot) "قراءة لقطة الشاشة..." else "قراءة الصورة...")
-                    val bitmap = decodeImageBitmap(uri, imageProcessingMaxDimension())
-                        ?: throw IllegalStateException("تعذر قراءة الصورة")
-                    try {
-                        pagesChecked = 1
-                        updateProcessing(18, "تحليل مواضع العلامة المحتملة...")
-                        found = ForensicSpatialEngine.extract(bitmap) { percent ->
-                            updateProcessing(
-                                18 + percent * 78 / 100,
-                                "تقدم تحليل الصورة: ${percent}%"
-                            )
-                        }
-                    } finally { bitmap.recycle() }
-                }
-            } catch (error: Exception) {
-                failure = error.localizedMessage ?: error.javaClass.simpleName
-            }
-            val result = found
-            val checked = pagesChecked
-            val errorText = failure
-            runOnUiThread {
-                endProcessing()
-                val message = when {
-                    result != null -> {
-                        val recipient = ForensicRecipientRegistry(this).findById(result.recipientId)
-                        "تم العثور على بصمة مؤكدة.\nالمعرف: ${result.recipientId}\nالمستلم: ${recipient?.name ?: "غير موجود في السجل المحلي"}\nالهاتف: ${recipient?.phone?.takeIf { it.isNotBlank() } ?: "غير مسجل"}\nالثقة: ${(result.confidence * 100).toInt()}%\nالنسخ المصححة: ${result.correctedCopies}\nالصفحات/الصور المفحوصة: $checked"
-                    }
-                    errorText != null -> "تعذر إكمال الفحص: $errorText"
-                    else -> "لم يتم العثور على تطابق موثوق.\nعدد الصفحات/الصور المفحوصة: $checked\nقد تكون مساحة القص أصغر من الحد المطلوب أو تعرضت الإشارة لتغيير شديد."
-                }
-                AlertDialog.Builder(this)
-                    .setTitle(if (result != null) "تم التعرف على البصمة" else "نتيجة الفحص")
-                    .setMessage(message)
-                    .setPositiveButton("حسناً", null)
-                    .show()
-            }
-        }
+    private fun showEnginePendingDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("محرك البصمة الجديد قيد الإعداد")
+            .setMessage("تم فصل المحركات السابقة ومساراتها. لن تُنفّذ الحماية أو عملية الاستخراج حتى اكتمال المحرك الجديد واختباره؛ لذلك لن ينشئ التطبيق ملفات غير محمية على أنها محمية.")
+            .setPositiveButton("حسناً", null)
+            .show()
     }
 
-    private fun extractCroppedScreenshotForensicMark(uri: Uri) =
-        inspectForensicFile(uri, croppedScreenshot = true)
-
-    private fun statusMessage(message: String) {
-        if (::status.isInitialized && currentScreen == "pdf") status.text = message
-        if (::imageSelectionStatus.isInitialized && imageScreenActive) imageSelectionStatus.text = message
-    }
-
-    private fun renderForensicPage(page: PdfRenderer.Page, maxDimension: Int): Bitmap {
-        val scale = min(300f / 72f, maxDimension.toFloat() / max(page.width, page.height).toFloat())
-        val width = max(1, (page.width * scale).toInt())
-        val height = max(1, (page.height * scale).toInt())
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(Color.WHITE)
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        return bitmap
-    }
     private fun updateImageSelectionLabel(count: Int) {
         if (::imageSelectionStatus.isInitialized && imageScreenActive) {
             imageSelectionStatus.text = if (count == 0) "" else "تم اختيار صورة واحدة: $selectedImageName"
@@ -1052,67 +933,14 @@ class MainActivity : Activity() {
     private fun prepareImagesOutput(imageStatus: TextView, button: Button) {
         if (!validateRecipientBeforeProtection()) return
         if (!ensureLicense()) return
-        val sourceUri = selectedImageUris.firstOrNull() ?: run {
+        if (selectedImageUris.isEmpty()) {
             toast("اختر صورة أولاً")
             return
         }
-        val recipientId = activeProtectionRecipient?.id ?: run {
-            toast("تعذر تثبيت معرف المستلم لهذه العملية")
-            return
-        }
-        button.isEnabled = false
-        imageStatus.text = "جارٍ تجهيز الصورة..."
-        beginProcessing("بدء حماية الصورة")
-        executor.execute {
-            var original: Bitmap? = null
-            var marked: Bitmap? = null
-            try {
-                updateProcessing(8, "قراءة الصورة وتجهيزها...")
-                original = decodeImageBitmap(sourceUri, imageProcessingMaxDimension())
-                    ?: throw IllegalStateException("تعذر فك ترميز الصورة")
-                updateProcessing(35, "زرع المعرف الجنائي الثابت...")
-                marked = ForensicSpatialEngine.embed(original, recipientId)
-                val sourceMime = contentResolver.getType(sourceUri).orEmpty()
-                val isPng = sourceMime == "image/png" || selectedImageName.endsWith(".png", true)
-                val extension = if (isPng) ".png" else ".jpg"
-                val outputFile = File(cacheDir, "protected_${System.currentTimeMillis()}$extension")
-                updateProcessing(62, "حفظ النسخة المحمية...")
-                FileOutputStream(outputFile).use { stream ->
-                    val format = if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                    if (!marked!!.compress(format, 98, stream)) {
-                        throw IllegalStateException("تعذر حفظ النسخة المحمية")
-                    }
-                }
-                updateProcessing(90, "اكتمل حفظ الصورة المحمية...")
-                val resultUri = FileProvider.getUriForFile(
-                    this, "$packageName.fileprovider", outputFile
-                )
-                updateProcessing(100, "اكتمل إنشاء الصورة المحمية")
-                runOnUiThread {
-                    endProcessing()
-                    button.isEnabled = true
-                    protectedImageUri = resultUri
-                    imageStatus.text = "اكتملت حماية الصورة — جاهزة للمشاركة"
-                    shareImage(resultUri)
-                }
-            } catch (error: Exception) {
-                val message = error.localizedMessage ?: "خطأ غير معروف"
-                runOnUiThread {
-                    endProcessing()
-                    button.isEnabled = true
-                    imageStatus.text = "فشلت الحماية: $message"
-                    AlertDialog.Builder(this)
-                        .setTitle("تعذر حماية الصورة")
-                        .setMessage(message)
-                        .setPositiveButton("حسناً", null)
-                        .show()
-                }
-            } finally {
-                original?.recycle()
-                marked?.recycle()
-            }
-        }
+        imageStatus.text = "محرك الحماية الجديد قيد الإعداد؛ لم يتم إنشاء ملف."
+        showEnginePendingDialog()
     }
+
     private fun shareImage(uri: Uri) {
         // Keep the original filename in the share metadata and use the actual output MIME type.
         val name = selectedImageName
@@ -1336,151 +1164,14 @@ class MainActivity : Activity() {
     private fun prepareOutput() {
         if (!validateRecipientBeforeProtection()) return
         if (!ensureLicense()) return
-        val sourceUri = inputUri ?: run {
+        if (inputUri == null) {
             toast("اختر ملف PDF أولاً")
             return
         }
-        val recipientId = activeProtectionRecipient?.id ?: run {
-            toast("تعذر تثبيت معرف المستلم لهذه العملية")
-            return
-        }
-        generateButton.isEnabled = false
-        status.text = "جارٍ تجهيز ملف PDF..."
-        beginProcessing("بدء حماية ملف PDF")
-        executor.execute {
-            var sourcePfd: ParcelFileDescriptor? = null
-            var renderer: PdfRenderer? = null
-            var sourceCopy: File? = null
-            var outputFile: File? = null
-            var pdfDocument: PDDocument? = null
-            try {
-                updateProcessing(4, "نسخ ملف PDF إلى مساحة العمل...")
-                val sourceFile = File(cacheDir, "source_${System.currentTimeMillis()}.pdf")
-                sourceCopy = sourceFile
-                contentResolver.openInputStream(sourceUri)?.use { input ->
-                    FileOutputStream(sourceFile).use { output -> input.copyTo(output) }
-                } ?: throw IllegalStateException("تعذر قراءة ملف PDF الأصلي")
-
-                val sourceDescriptor = ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                sourcePfd = sourceDescriptor
-                val pdfRenderer = PdfRenderer(sourceDescriptor)
-                renderer = pdfRenderer
-                if (pdfRenderer.pageCount == 0) throw IllegalStateException("ملف PDF لا يحتوي على صفحات")
-
-                PDFBoxResourceLoader.init(applicationContext)
-                val document = PDDocument.load(sourceFile)
-                pdfDocument = document
-                if (document.numberOfPages != pdfRenderer.pageCount) {
-                    throw IllegalStateException("تعذر مطابقة صفحات PDF بين محركي القراءة")
-                }
-
-                for (index in 0 until pdfRenderer.pageCount) {
-                    updateProcessing(8 + ((index.toDouble() / pdfRenderer.pageCount) * 52).toInt(),
-                        "زرع البصمة في الصفحة ${index + 1} من ${pdfRenderer.pageCount}...")
-                    val pdfPage = document.getPage(index)
-                    val rotation = ((pdfPage.rotation % 360) + 360) % 360
-                    if (rotation != 0) {
-                        throw IllegalStateException(
-                            "الصفحة ${index + 1} مدوّرة بزاوية ${rotation}°. أوقفنا الحماية لتجنب وضع البصمة في موضع خاطئ."
-                        )
-                    }
-                    val pageBox = pdfPage.cropBox
-                    val renderPage = pdfRenderer.openPage(index)
-                    var originalBitmap: Bitmap? = null
-                    var markedBitmap: Bitmap? = null
-                    var overlayBitmap: Bitmap? = null
-                    try {
-                        // 2000px bounds memory use while retaining enough spatial detail for the marker.
-                        val original = renderForensicPage(renderPage, 2000)
-                        originalBitmap = original
-                        val marked = ForensicSpatialEngine.embed(original, recipientId)
-                        markedBitmap = marked
-                        val overlay = Bitmap.createBitmap(
-                            marked.width, marked.height, Bitmap.Config.ARGB_8888
-                        )
-                        overlayBitmap = overlay
-                        overlay.eraseColor(Color.TRANSPARENT)
-                        // Compare one row at a time to keep temporary memory bounded.
-                        val beforePixels = IntArray(marked.width)
-                        val afterPixels = IntArray(marked.width)
-                        val overlayPixels = IntArray(marked.width)
-                        for (y in 0 until marked.height) {
-                            if (y % 64 == 0) {
-                                val pageStart = 8 + (index * 52 / pdfRenderer.pageCount)
-                                val pageEnd = 8 + ((index + 1) * 52 / pdfRenderer.pageCount)
-                                val rowProgress = y * (pageEnd - pageStart) / marked.height
-                                updateProcessing(
-                                    pageStart + rowProgress,
-                                    "إعداد طبقة البصمة للصفحة ${index + 1} من ${pdfRenderer.pageCount}..."
-                                )
-                            }
-                            original.getPixels(beforePixels, 0, marked.width, 0, y, marked.width, 1)
-                            marked.getPixels(afterPixels, 0, marked.width, 0, y, marked.width, 1)
-                            PdfDeltaOverlay.encodeRow(beforePixels, afterPixels, overlayPixels)
-                            overlay.setPixels(overlayPixels, 0, marked.width, 0, y, marked.width, 1)
-                        }
-                        val pngBytes = ByteArrayOutputStream().use { stream ->
-                            if (!overlay.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                                throw IllegalStateException("تعذر إنشاء طبقة البصمة للصفحة ${index + 1}")
-                            }
-                            stream.toByteArray()
-                        }
-                        val image = PDImageXObject.createFromByteArray(
-                            document, pngBytes, "forensic-overlay-${index + 1}"
-                        )
-                        PDPageContentStream(
-                            document, pdfPage, PDPageContentStream.AppendMode.APPEND, true, true
-                        ).use { content ->
-                            content.drawImage(image, pageBox.lowerLeftX, pageBox.lowerLeftY, pageBox.width, pageBox.height)
-                        }
-                    } finally {
-                        overlayBitmap?.recycle()
-                        markedBitmap?.recycle()
-                        originalBitmap?.recycle()
-                        renderPage.close()
-                    }
-                }
-
-                updateProcessing(62, "حفظ ملف PDF المحمي...")
-                val generatedFile = File(cacheDir, "protected_${System.currentTimeMillis()}.pdf")
-                outputFile = generatedFile
-                document.save(generatedFile)
-                document.close()
-                pdfDocument = null
-
-                val resultUri = FileProvider.getUriForFile(
-                    this, "$packageName.fileprovider", generatedFile
-                )
-                updateProcessing(100, "اكتمل إنشاء ملف PDF المحمي")
-                runOnUiThread {
-                    endProcessing()
-                    generateButton.isEnabled = true
-                    outputUri = resultUri
-                    status.text = "اكتملت حماية PDF وأصبح الملف جاهزاً للمشاركة"
-                    shareOutput()
-                }
-            } catch (error: Exception) {
-                try { pdfDocument?.close() } catch (_: Exception) {}
-                outputFile?.delete()
-                val message = error.localizedMessage ?: "خطأ غير معروف"
-                runOnUiThread {
-                    endProcessing()
-                    generateButton.isEnabled = true
-                    status.text = "فشلت حماية PDF: $message"
-                    AlertDialog.Builder(this)
-                        .setTitle("تعذر حماية ملف PDF")
-                        .setMessage(message)
-                        .setPositiveButton("حسناً", null)
-                        .show()
-                }
-            } finally {
-                try { pdfDocument?.close() } catch (_: Exception) {}
-                try { renderer?.close() } catch (_: Exception) {}
-                try { sourcePfd?.close() } catch (_: Exception) {}
-                sourceCopy?.delete()
-            }
-        }
+        status.text = "محرك حماية PDF الجديد قيد الإعداد؛ لم يتم إنشاء ملف."
+        showEnginePendingDialog()
     }
+
     private fun shareOutput() {
         val uri = outputUri
         if (uri == null) {
