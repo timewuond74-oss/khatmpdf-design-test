@@ -128,3 +128,20 @@ The sub-block phase test constrains the canonical block-origin range to a small 
 The 32 controls per candidate remain synthetic and deliberately simple. They are an expanded negative-control smoke test, not a representative natural-image corpus and not a statistically validated false-positive rate. A zero exact-match count does not establish zero operational false positives.
 
 No real-world screenshot, actual JPEG codec, PDF renderer, social-media pipeline, or physical device is tested in this pass. The candidates remain test-only; no app production code, payload format, CRC, FEC, registry, licensing, backup, or UI is modified.
+
+
+## Real JPEG codec stress pass
+
+A JVM test-only helper now round-trips raster fixtures through the JDK ImageIO JPEG encoder and decoder at explicit quality settings. The added stress tests report:
+- quality sweep at 95%, 85%, and 70% for both candidate carriers;
+- three deterministic naturalistic synthetic scene families with broad gradients, multi-scale structure, and controlled fine texture;
+- a sub-block crop + resize + actual JPEG encode/decode pipeline;
+- MAE, PSNR, changed-channel fraction, maximum channel delta, recovered bits, exact payload match, and block count;
+- 32 unmarked naturalistic synthetic controls per candidate after JPEG round-trip.
+
+Important limitations:
+- The scene fixtures are procedurally generated and are not real photographs or a licensed photographic corpus.
+- The JPEG codec is the JDK ImageIO implementation on the GitHub JVM runner, not Android Bitmap compression, a phone screenshot encoder, or a social-media pipeline.
+- The crop/resize test is deliberately a stress observation; its direct extraction result is not expected to imply a generally synchronized solution.
+- The negative controls are only 32 deterministic synthetic scenes per candidate. They do not establish an operational false-positive rate.
+- No production source, payload, CRC, FEC, registry, licensing, backup, UI, permissions, or networking has been changed. No merge to the default branch has been performed.
