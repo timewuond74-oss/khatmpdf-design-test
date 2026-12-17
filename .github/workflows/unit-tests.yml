@@ -1,16 +1,25 @@
-name: Run Protection Images Documents Tests
+name: Validate App Shell — Unit Tests and Debug APK
 
 on:
+  push:
+    branches:
+      - fix/spatial-engine-review
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/unit-tests.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  unit-tests:
-    name: Unit tests
+  app-validation:
+    name: Unit tests and debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout source
@@ -30,10 +39,23 @@ jobs:
       - name: Run Android unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
 
+      - name: Assemble debug APK
+        run: gradle --no-daemon :app:assembleDebug
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unit-test-reports
+          name: app-unit-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: protection-images-documents-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
