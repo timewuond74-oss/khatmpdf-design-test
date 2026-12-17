@@ -65,13 +65,24 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p forensic-lab/src/test/resources/forensic-lab
-          curl --fail --location --retry 3
-            https://upload.wikimedia.org/wikipedia/commons/b/b8/Landscape_picture.JPG
-            --output forensic-lab/src/test/resources/forensic-lab/Landscape_picture.JPG
+          curl --fail --location --retry 3 https://upload.wikimedia.org/wikipedia/commons/b/b8/Landscape_picture.JPG --output forensic-lab/src/test/resources/forensic-lab/Landscape_picture.JPG
           echo 'a4497b15c39457c4bac83f960a0de8b6de7c252e  forensic-lab/src/test/resources/forensic-lab/Landscape_picture.JPG' | sha1sum --check
 
       - name: Run isolated JVM unit tests
         run: gradle --no-daemon :forensic-lab:test :app:testDebugUnitTest
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forensic-and-app-test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            forensic-lab/build/reports/tests/test/
+            forensic-lab/build/test-results/test/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Build release APK
         if: inputs.build_type == 'release'
