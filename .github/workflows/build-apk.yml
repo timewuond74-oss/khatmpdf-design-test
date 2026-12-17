@@ -1,6 +1,9 @@
 name: Build Protection Images Documents APK
 
 on:
+  push:
+    branches:
+      - fix/spatial-engine-review
   workflow_dispatch:
     inputs:
       build_type:
