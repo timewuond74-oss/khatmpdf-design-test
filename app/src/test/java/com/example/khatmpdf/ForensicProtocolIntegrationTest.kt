@@ -55,7 +55,7 @@ class ForensicProtocolIntegrationTest {
     fun unmarkedImageMustNotResolveToAnyRecipientThroughRealFecAndCrc() {
         val source = naturalisticScene(923, 638)
         val candidate = SpreadSpectrumCandidate()
-        val extracted = candidate.extract(source, 392)
+        val extracted = candidate.extract(source, 56)
         val receivedBits = BooleanArray(extracted.bitEvidence.size) {
             extracted.bitEvidence[it] > 0.0
         }
