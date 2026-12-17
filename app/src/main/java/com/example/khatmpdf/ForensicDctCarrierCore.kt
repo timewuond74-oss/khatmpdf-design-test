@@ -92,6 +92,30 @@ internal object ForensicDctCarrierCore {
         cancellation: ForensicCancellationToken = ForensicCancellationToken()
     ): ForensicDctCarrierExtraction = extract(image, ForensicDctChannel.DIFFERENTIAL, cancellation)
 
+    /**
+     * Extracts from a crop whose 8x8 DCT grid origin is displaced from the
+     * crop's top-left. sequenceRowStrideMod and sequenceOffset describe the
+     * original row-major coded-bit address modulo the 448-bit frame.
+     */
+    internal fun extractSpreadSpectrumAtGeometry(
+        image: ForensicArgbRaster,
+        pixelPhaseX: Int,
+        pixelPhaseY: Int,
+        sequenceRowStrideMod: Int,
+        sequenceOffset: Int,
+        cancellation: ForensicCancellationToken = ForensicCancellationToken()
+    ): ForensicDctCarrierExtraction {
+        require(pixelPhaseX in 0..7 && pixelPhaseY in 0..7)
+        require(sequenceRowStrideMod in 0 until CODED_BITS)
+        require(sequenceOffset in 0 until CODED_BITS)
+        return extract(
+            image, ForensicDctChannel.SPREAD_SPECTRUM, cancellation,
+            pixelPhaseX, pixelPhaseY, sequenceRowStrideMod, sequenceOffset
+        )
+    }
+
+    internal fun codedFrameLength(): Int = CODED_BITS
+
     private fun embed(
         source: ForensicArgbRaster,
         recipientId: String,
@@ -137,32 +161,37 @@ internal object ForensicDctCarrierCore {
     private fun extract(
         image: ForensicArgbRaster,
         channel: ForensicDctChannel,
-        cancellation: ForensicCancellationToken
+        cancellation: ForensicCancellationToken,
+        phaseX: Int = 0,
+        phaseY: Int = 0,
+        sequenceRowStrideMod: Int = image.width / BLOCK,
+        sequenceOffset: Int = 0
     ): ForensicDctCarrierExtraction {
-        val blocksWide = image.width / BLOCK
-        val blocksHigh = image.height / BLOCK
+        val blocksWide = (image.width - phaseX) / BLOCK
+        val blocksHigh = (image.height - phaseY) / BLOCK
         val evidence = DoubleArray(CODED_BITS)
-        var blockIndex = 0
+        var blocksUsed = 0
         for (by in 0 until blocksHigh) {
             cancellation.throwIfCancelled()
             for (bx in 0 until blocksWide) {
-                val coeff = forward(readLuma(image, bx * BLOCK, by * BLOCK))
+                val sequenceIndex = (sequenceOffset + by * sequenceRowStrideMod + bx) % CODED_BITS
+                val coeff = forward(readLuma(image, phaseX + bx * BLOCK, phaseY + by * BLOCK))
                 val score = when (channel) {
                     ForensicDctChannel.SPREAD_SPECTRUM -> {
                         var correlation = 0.0
                         for (i in spreadCarriers.indices) {
                             val (u, v) = spreadCarriers[i]
-                            correlation += coeff[v][u] * pn(blockIndex, i)
+                            correlation += coeff[v][u] * pn(sequenceIndex, i)
                         }
                         correlation / sqrt(spreadCarriers.size.toDouble())
                     }
                     ForensicDctChannel.DIFFERENTIAL -> coeff[3][2] - coeff[2][3]
                 }
-                evidence[blockIndex % CODED_BITS] += score
-                blockIndex++
+                evidence[sequenceIndex] += score
+                blocksUsed++
             }
         }
-        return ForensicDctCarrierExtraction(channel, evidence, blockIndex)
+        return ForensicDctCarrierExtraction(channel, evidence, blocksUsed)
     }
 
     private fun pn(block: Int, carrier: Int): Double {
