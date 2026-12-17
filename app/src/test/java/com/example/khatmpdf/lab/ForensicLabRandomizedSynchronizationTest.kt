@@ -54,7 +54,8 @@ class ForensicLabRandomizedSynchronizationTest {
                         "FORENSIC_LAB_RANDOM_SYNC candidate=${candidate.name} transform=$name " +
                             "originBlocks=${origin.first},${origin.second} " +
                             "baselineBits=$baselineBits/64 synchronizedBits=$synchronizedBits/64 " +
-                            "exact=$exact selectedOrigin=${synchronized.originBlockX},${synchronized.originBlockY} " +\n                            "selectedGrid=${synchronized.visibleColumns}x${synchronized.visibleRows} " +
+                            "exact=$exact selectedOrigin=${synchronized.originBlockX},${synchronized.originBlockY} " +
+                            "selectedGrid=${synchronized.visibleColumns}x${synchronized.visibleRows} " +
                             "score=${synchronized.evidenceScore} margin=${synchronized.scoreMargin}"
                     )
                     assertTrue(synchronized.extraction.blocksUsed > 0)
