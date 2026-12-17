@@ -27,6 +27,76 @@ internal object ForensicLabGeometrySearch {
         val scoreMargin: Double get() = evidenceScore - runnerUpScore
     }
 
+    /**
+     * Searches a bounded set of canonical block placements for block-aligned
+     * randomized crops. This is deliberately separate from searchCentered.
+     * The crop's left/top offsets are unknown to the search; the caller only
+     * supplies a conservative maximum placement range derived from the
+     * fixture-generation envelope.
+     */
+    fun searchPlacement(
+        image: ForensicLabImage,
+        candidate: ForensicLabCandidate,
+        payloadSizeBytes: Int,
+        originalBlocksWide: Int = 40,
+        originalBlocksHigh: Int = 30,
+        cellSize: Double,
+        maxOriginBlocksX: Int = 3,
+        maxOriginBlocksY: Int = 3
+    ): Result {
+        require(originalBlocksWide > 0 && originalBlocksHigh > 0)
+        require(cellSize > 0.0 && maxOriginBlocksX >= 0 && maxOriginBlocksY >= 0)
+        val columns = (image.width / cellSize).toInt().coerceAtLeast(1)
+            .coerceAtMost(originalBlocksWide)
+        val rows = (image.height / cellSize).toInt().coerceAtLeast(1)
+            .coerceAtMost(originalBlocksHigh)
+        val maxX = minOf(maxOriginBlocksX, originalBlocksWide - columns)
+        val maxY = minOf(maxOriginBlocksY, originalBlocksHigh - rows)
+        val scored = ArrayList<Result>()
+        for (originY in 0..maxY) {
+            for (originX in 0..maxX) {
+                val canonicalWidth = originalBlocksWide * 8
+                val canonicalHeight = originalBlocksHigh * 8
+                val pixels = IntArray(canonicalWidth * canonicalHeight) { 0xff808080.toInt() }
+                var placed = 0
+                for (row in 0 until rows) {
+                    for (column in 0 until columns) {
+                        val left = (column * cellSize).roundToInt()
+                        val top = (row * cellSize).roundToInt()
+                        val right = ((column + 1) * cellSize).roundToInt()
+                        val bottom = ((row + 1) * cellSize).roundToInt()
+                        if (right > image.width || bottom > image.height ||
+                            right - left < 2 || bottom - top < 2
+                        ) continue
+                        val targetLeft = (originX + column) * 8
+                        val targetTop = (originY + row) * 8
+                        for (y in 0 until 8) {
+                            val sourceY = top + (y * (bottom - top) / 8).coerceAtMost(bottom - top - 1)
+                            for (x in 0 until 8) {
+                                val sourceX = left + (x * (right - left) / 8).coerceAtMost(right - left - 1)
+                                pixels[(targetTop + y) * canonicalWidth + targetLeft + x] =
+                                    image[sourceX, sourceY]
+                            }
+                        }
+                        placed++
+                    }
+                }
+                if (placed < 4) continue
+                val extraction = candidate.extract(
+                    ForensicLabImage(canonicalWidth, canonicalHeight, pixels),
+                    payloadSizeBytes
+                )
+                val score = extraction.bitEvidence.map { abs(it) }.average()
+                scored += Result(extraction, cellSize, 0, 0, columns, rows, score, 0.0)
+            }
+        }
+        require(scored.isNotEmpty()) { "No usable placement hypotheses" }
+        val ordered = scored.sortedByDescending { it.evidenceScore }
+        return ordered.first().copy(
+            runnerUpScore = ordered.getOrNull(1)?.evidenceScore ?: 0.0
+        )
+    }
+
     fun searchCentered(
         image: ForensicLabImage,
         candidate: ForensicLabCandidate,
