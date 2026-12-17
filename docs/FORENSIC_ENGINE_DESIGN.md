@@ -21,7 +21,7 @@ No watermark can guarantee recovery after all watermark-bearing evidence has bee
 ## 2. Non-negotiable invariants
 
 1. Preserve the existing eight-character Base36 recipient ID format.
-2. Preserve the existing ID-to-six-byte encoding and CRC-16/CCITT-FALSE frame unless a separately approved migration is made.
+2. Preserve the existing ID-to-six-byte encoding and CRC-16/CCITT-FALSE frame. The inspected current engine additionally appends the first 8 bytes of SHA-256(frame), producing a 16-byte envelope before the existing FEC encoder. Preserve and document that extension and FEC framing during migration unless a separately approved protocol change is made.
 3. Preserve recipient registry semantics, retired-ID behavior, recipient names, backup/restore, licensing, share/save flows, and local-only operation.
 4. No Internet permission, remote API, cloud processing, telemetry, ads, or network dependency in the installed app.
 5. Android 9+ compatibility and bounded memory on the LT P20 class of device.
