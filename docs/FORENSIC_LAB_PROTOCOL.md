@@ -145,3 +145,21 @@ Important limitations:
 - The crop/resize test is deliberately a stress observation; its direct extraction result is not expected to imply a generally synchronized solution.
 - The negative controls are only 32 deterministic synthetic scenes per candidate. They do not establish an operational false-positive rate.
 - No production source, payload, CRC, FEC, registry, licensing, backup, UI, permissions, or networking has been changed. No merge to the default branch has been performed.
+
+
+## Enforced extraction gates and CI reporting
+
+The JPEG and public-photograph stress tests now distinguish a measurement run from a successful recovery:
+
+- A marked sample is PASS only when all 8 payload bytes are recovered exactly; a partial bit score is reported but is not accepted as recovery.
+- The actual-JPEG quality sweep (95%, 85%, 70%) is an enforced exact-payload gate for each candidate and each generated scene.
+- The crop + resize + JPEG pipeline is a separate enforced exact-payload gate; it cannot be inferred from the untransformed JPEG result.
+- The public-domain photograph is tested independently with the same JPEG quality sweep and crop/resize/JPEG gate.
+- The 32 unmarked JPEG controls per candidate are a negative gate: any exact match to the test payload fails the lab. The 56/64 agreement count and maximum agreement remain descriptive warning indicators, not calibrated probabilities.
+- The direct untransformed candidate test remains an exact-payload gate.
+
+The lab test task runs separately from Android unit tests and APK assembly. CI continues to build the debug APK and upload the forensic-lab HTML/XML reports even if a forensic acceptance gate fails, then marks the overall workflow failed. This makes the failure visible without hiding its detailed measurements or confusing a successful APK build with a successful forensic carrier.
+
+The uploaded test report artifact now includes both Android and standalone forensic-lab HTML and XML results. The job log contains the per-candidate FORENSIC_LAB measurement lines.
+
+Visual metrics are still reported, not passed against a hard numeric invisibility threshold. No threshold has yet been validated against human visual inspection, and the lab's synthetic scenes and one public-domain photo are not a representative corpus. Exact extraction on these fixtures is necessary for the tested condition but does not establish robustness to Android screenshots, PDF rendering, arbitrary crops, social-media recompression, or real devices.
