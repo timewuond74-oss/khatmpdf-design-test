@@ -26,6 +26,7 @@ class ForensicLabPublicPhotoTest {
         val decoded = ImageIO.read(file) ?: error("Could not decode public-domain JPEG fixture")
         val source = toLabImage(decoded.resizeForLab(320, 240))
 
+        val failures = mutableListOf<String>()
         for (candidate in listOf(DctDifferentialCandidate(), SpreadSpectrumCandidate())) {
             val marked = candidate.embed(source, payload, strength = 18.0)
             for (quality in listOf(0.95f, 0.85f, 0.70f)) {
@@ -38,9 +39,13 @@ class ForensicLabPublicPhotoTest {
                     "FORENSIC_LAB_PUBLIC_PHOTO candidate=${candidate.name} quality=$quality " +
                         "bits=$bits/64 exact=${extracted.payload.contentEquals(payload)} " +
                         "MAE=${visual.meanAbsoluteError} PSNR_dB=${visual.peakSignalToNoiseRatioDb} " +
-                        "maxDelta=${visual.maximumChannelDelta}"
+                        "maxDelta=${visual.maximumChannelDelta} " +
+                        "status=${if (extracted.payload.contentEquals(payload)) "PASS" else "FAIL"}"
                 )
                 assertEquals(64, extracted.bitEvidence.size)
+                if (!extracted.payload.contentEquals(payload)) {
+                    failures += "${candidate.name}/public-photo/JPEG-$quality bits=$bits/64"
+                }
             }
 
             val markedPipeline = ForensicLabJpegCodec.roundTrip(
@@ -50,10 +55,19 @@ class ForensicLabPublicPhotoTest {
             println(
                 "FORENSIC_LAB_PUBLIC_PHOTO_PIPELINE candidate=${candidate.name} " +
                     "bits=${recoveredBits(payload, extractedPipeline.bitEvidence)}/64 " +
-                    "exact=${extractedPipeline.payload.contentEquals(payload)}"
+                    "exact=${extractedPipeline.payload.contentEquals(payload)} " +
+                    "status=${if (extractedPipeline.payload.contentEquals(payload)) "PASS" else "FAIL"}"
             )
             assertTrue(markedPipeline.width > 0 && markedPipeline.height > 0)
+            if (!extractedPipeline.payload.contentEquals(payload)) {
+                failures += "${candidate.name}/public-photo/crop-resize-JPEG " +
+                    "bits=${recoveredBits(payload, extractedPipeline.bitEvidence)}/64"
+            }
         }
+        assertTrue(
+            "Exact public-photo recovery gate failed: ${failures.joinToString()}",
+            failures.isEmpty()
+        )
     }
 
     private fun toLabImage(image: BufferedImage): ForensicLabImage {
