@@ -95,6 +95,7 @@ class MainActivity : Activity() {
         private const val EXPORT_RECIPIENT_BACKUP = 108
         private const val IMPORT_RECIPIENT_BACKUP = 109
         private const val PICK_SCAN_IMAGE = 110
+        private const val PICK_SCAN_PDF = 111
         private const val PICK_SCAN_ANY = 112
         private const val STATE_SCREEN = "state_screen"
         private const val STATE_INPUT_URI = "state_input_uri"
@@ -324,7 +325,6 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-
         private fun showHome() {
         currentScreen = "home"
         imageScreenActive = false
@@ -412,7 +412,7 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
-
+        
     private fun exportRecipientBackup() {
         val password = EditText(this).apply {
             hint = "كلمة مرور النسخة (8 أحرف على الأقل)"
@@ -871,7 +871,11 @@ class MainActivity : Activity() {
             processForensicImageScan(data.data!!, pendingScreenshotScan)
             return
         }
-            if (requestCode == PICK_SCAN_ANY && data.data != null) {
+        if (requestCode == PICK_SCAN_PDF && data.data != null) {
+            processForensicPdfScan(data.data!!)
+            return
+        }
+        if (requestCode == PICK_SCAN_ANY && data.data != null) {
             val uri = data.data!!
             val mime = contentResolver.getType(uri).orEmpty().lowercase()
             val name = queryDisplayName(uri).orEmpty().lowercase()
@@ -884,6 +888,7 @@ class MainActivity : Activity() {
             }
             return
         }
+
         if (requestCode == PICK_IMAGES && data.data != null) {
             val uri = data.data!!
             selectedImageUris.clear()
@@ -926,6 +931,17 @@ class MainActivity : Activity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         startActivityForResult(intent, PICK_SCAN_ANY)
+    }
+
+    private fun startForensicImageScan(screenshotMode: Boolean) {
+        if (!ensureLicense()) return
+        pendingScreenshotScan = screenshotMode
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, PICK_SCAN_IMAGE)
     }
 
     private fun processForensicImageScan(uri: Uri, screenshotMode: Boolean) {
@@ -1028,7 +1044,7 @@ class MainActivity : Activity() {
                     else -> Bitmap.CompressFormat.JPEG
                 }
                 val extension = when (format) { Bitmap.CompressFormat.PNG -> ".png"; Bitmap.CompressFormat.WEBP -> ".webp"; else -> ".jpg" }
-                val base = selectedImageName.substringBeforeLast('.', selectedImageName).ifBlank { "protected_image" }
+                val base = selectedImageName.substringBeforeLast( . , selectedImageName).ifBlank { "protected_image" }
                 val outputDir = File(cacheDir, "forensic-protected").apply { mkdirs() }
                 val outputFile = File(outputDir, base + "_protected" + extension)
                 FileOutputStream(outputFile).use { stream ->
@@ -1138,7 +1154,7 @@ class MainActivity : Activity() {
     }
 
     private fun nextAvailableDisplayName(requestedName: String, mimeType: String): String {
-        val dot = requestedName.lastIndexOf('.')
+        val dot = requestedName.lastIndexOf( . )
         val base = if (dot > 0) requestedName.substring(0, dot) else requestedName
         val extension = if (dot > 0) requestedName.substring(dot) else ""
         val relativePath = "أرشيف نظام الحماية/" + if (mimeType == "application/pdf") "المستندات/" else "الصور/"
@@ -1288,7 +1304,7 @@ class MainActivity : Activity() {
             try {
                 val descriptor = contentResolver.openFileDescriptor(sourceUri, "r")
                     ?: throw IllegalStateException("تعذر فتح ملف PDF المختار")
-                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }
+                val base = selectedName.substringBeforeLast( . , selectedName).ifBlank { "document" }
                     .replace("/", "_").replace("\\", "_")
                 val outputDir = File(cacheDir, "forensic-protected-pdf").apply { mkdirs() }
                 val outputFile = File(outputDir, base + "_protected.pdf")
