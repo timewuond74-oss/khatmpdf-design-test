@@ -95,7 +95,7 @@ class MainActivity : Activity() {
         private const val EXPORT_RECIPIENT_BACKUP = 108
         private const val IMPORT_RECIPIENT_BACKUP = 109
         private const val PICK_SCAN_IMAGE = 110
-        private const val PICK_SCAN_PDF = 111
+        private const val PICK_SCAN_ANY = 112
         private const val STATE_SCREEN = "state_screen"
         private const val STATE_INPUT_URI = "state_input_uri"
         private const val STATE_OUTPUT_URI = "state_output_uri"
@@ -325,7 +325,7 @@ class MainActivity : Activity() {
     }
 
 
-    private fun showHome() {
+        private fun showHome() {
         currentScreen = "home"
         imageScreenActive = false
         val scroll = ScrollView(this).apply {
@@ -337,73 +337,78 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(12), dp(24), dp(24))
+            setPadding(dp(24), dp(20), dp(24), dp(24))
             setBackgroundColor(Color.rgb(245, 247, 251))
         }
         scroll.addView(root, ViewGroup.LayoutParams(-1, -1))
+
         root.addView(ImageView(this).apply {
             setImageResource(R.drawable.home_brand)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "صورة Ameen Alkazme"
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
-                cornerRadius = dp(22).toFloat()
+                cornerRadius = dp(24).toFloat()
             }
             clipToOutline = true
             elevation = dp(4).toFloat()
-        }, LinearLayout.LayoutParams(dp(220), dp(220)).apply {
+        }, LinearLayout.LayoutParams(dp(230), dp(230)).apply {
             gravity = Gravity.CENTER
-            bottomMargin = dp(8)
+            bottomMargin = dp(12)
         })
+
         root.addView(TextView(this).apply {
             text = "Ameen Alkazme"
-            textSize = 21f
+            textSize = 23f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(16, 27, 53))
             gravity = Gravity.CENTER
         }, matchWrap())
+
         root.addView(TextView(this).apply {
             text = "حماية الصور والمستندات"
-            textSize = 17f
+            textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(55, 76, 112))
             gravity = Gravity.CENTER
-            setPadding(0, dp(3), 0, dp(10))
+            setPadding(0, dp(4), 0, dp(12))
         }, matchWrap())
+
         val licenseStatus = licenseStore.status()
         root.addView(TextView(this).apply {
             text = if (licenseStatus.licensed) "الترخيص مفعل — متبقي ${licenseStatus.daysRemaining} يوماً" else "الفترة المجانية — متبقي ${licenseStatus.daysRemaining} يوماً"
-            textSize = 13f
+            textSize = 14f
             setTextColor(Color.rgb(20, 125, 80))
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(8))
+            setPadding(0, dp(2), 0, dp(22))
         }, matchWrap())
+
         if (!licenseStatus.active) {
             root.addView(secondaryButton("إدارة الترخيص / إدخال رمز تجديد").apply {
                 setOnClickListener { showLicenseScreen() }
             }, matchWrap())
         }
-        root.addView(TextView(this).apply {
-        }, matchWrap())
+
         val pdf = primaryButton("حماية ملفات PDF")
         root.addView(pdf, matchWrap())
         pdf.setOnClickListener { buildPdfScreen() }
+
         val images = primaryButton("حماية الصور")
         root.addView(images, matchWrap())
         images.setOnClickListener { buildImagesScreen() }
+
         val inspect = coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(inspect, matchWrap())
-        inspect.text = "فحص ملف PDF محمي وتحديد المستلم"
-        inspect.setOnClickListener { pickPdfForensicScan() }
-        val inspectImage = coloredSecondaryButton("فحص صورة أصلية محمية", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
-        root.addView(inspectImage, matchWrap())
-        inspectImage.setOnClickListener { startForensicImageScan(screenshotMode = false) }
+        inspect.setOnClickListener { startUnifiedForensicScan() }
+
         val croppedScreenshotExtract = coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
         root.addView(croppedScreenshotExtract, matchWrap())
         croppedScreenshotExtract.setOnClickListener { startForensicImageScan(screenshotMode = true) }
+
         val registry = coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
         root.addView(registry, matchWrap())
         registry.setOnClickListener { showRecipientRegistryScreen() }
+
         setContentView(scroll)
     }
 
@@ -866,8 +871,17 @@ class MainActivity : Activity() {
             processForensicImageScan(data.data!!, pendingScreenshotScan)
             return
         }
-        if (requestCode == PICK_SCAN_PDF && data.data != null) {
-            processForensicPdfScan(data.data!!)
+            if (requestCode == PICK_SCAN_ANY && data.data != null) {
+            val uri = data.data!!
+            val mime = contentResolver.getType(uri).orEmpty().lowercase()
+            val name = queryDisplayName(uri).orEmpty().lowercase()
+            if (mime == "application/pdf" || name.endsWith(".pdf")) {
+                processForensicPdfScan(uri)
+            } else if (mime.startsWith("image/") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")) {
+                processForensicImageScan(uri, screenshotMode = false)
+            } else {
+                toast("يرجى اختيار ملف PDF أو صورة صالحة")
+            }
             return
         }
         if (requestCode == PICK_IMAGES && data.data != null) {
@@ -903,15 +917,15 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun startForensicImageScan(screenshotMode: Boolean) {
+    private fun startUnifiedForensicScan() {
         if (!ensureLicense()) return
-        pendingScreenshotScan = screenshotMode
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "image/*"
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "image/*"))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
-        startActivityForResult(intent, PICK_SCAN_IMAGE)
+        startActivityForResult(intent, PICK_SCAN_ANY)
     }
 
     private fun processForensicImageScan(uri: Uri, screenshotMode: Boolean) {
