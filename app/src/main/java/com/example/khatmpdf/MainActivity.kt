@@ -2,53 +2,43 @@ package com.example.khatmpdf
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.Paint
-import android.graphics.Rect
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfRenderer
-import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
-import android.provider.MediaStore
-import android.content.ContentValues
-import android.graphics.Matrix
-import android.graphics.ImageDecoder
-import android.os.Build
-import androidx.exifinterface.media.ExifInterface
-import androidx.core.content.FileProvider
 import android.text.Editable
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextDirectionHeuristics
-import android.text.TextPaint
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.ProgressBar
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import java.util.concurrent.Executors
+import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
@@ -74,10 +64,8 @@ class MainActivity : Activity() {
     private lateinit var generateButton: Button
     private var selectedName = "document.pdf"
     private lateinit var imageProtectButton: Button
-    private lateinit var dictionaryCodeStatus: TextView
     private var imageScreenActive = false
     private var currentScreen = "home"
-    // Immutable recipient snapshot resolved at the moment the protection button is pressed.
     private var activeProtectionRecipient: ForensicRecipientRegistry.Recipient? = null
     private lateinit var licenseStore: LicenseStore
     private var pendingRecipientBackup: ByteArray? = null
@@ -105,27 +93,32 @@ class MainActivity : Activity() {
         private const val STATE_SELECTED_NAME = "state_selected_name"
         private const val STATE_SELECTED_IMAGE_NAME = "state_selected_image_name"
         private const val STATE_RECIPIENT_TEXT = "state_recipient_text"
+        private const val STATE_PENDING_SCREENSHOT_SCAN = "state_pending_screenshot_scan"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // السماح بلقطات الشاشة وتسجيل الشاشة؛ لا نفرض FLAG_SECURE.
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         licenseStore = LicenseStore(this)
         if (licenseStore.status().active) {
             if (savedInstanceState == null) showHome() else restoreScreenState(savedInstanceState)
-        } else showLicenseScreen()
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        } else {
+            showLicenseScreen()
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 901)
         }
     }
 
     private fun restoreScreenState(state: Bundle) {
+        pendingScreenshotScan = state.getBoolean(STATE_PENDING_SCREENSHOT_SCAN, false)
         inputUri = state.getParcelable(STATE_INPUT_URI)
         outputUri = state.getParcelable(STATE_OUTPUT_URI)
         protectedImageUri = state.getParcelable(STATE_PROTECTED_IMAGE_URI)
         selectedName = state.getString(STATE_SELECTED_NAME) ?: "document.pdf"
-        selectedImageName = state.getString(STATE_SELECTED_IMAGE_NAME) ?: "image"
+        selectedImageName = state.getString(STATE_SELECTED_IMAGE_NAME) ?: "image.jpg"
         selectedImageUris.clear()
         state.getParcelableArrayList<Uri>(STATE_SELECTED_IMAGE_URIS)?.let { selectedImageUris.addAll(it) }
 
@@ -134,9 +127,7 @@ class MainActivity : Activity() {
                 buildPdfScreen()
                 watermarkText.setText(state.getString(STATE_RECIPIENT_TEXT).orEmpty())
                 selectedNameLabel.text = if (inputUri == null) "اسم الملف: لم يتم اختيار ملف" else "اسم الملف: $selectedName"
-                if (inputUri != null) {
-                    refreshPreview()
-                }
+                if (inputUri != null) refreshPreview()
             }
             "images" -> {
                 buildImagesScreen()
@@ -151,6 +142,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(STATE_SCREEN, currentScreen)
+        outState.putBoolean(STATE_PENDING_SCREENSHOT_SCAN, pendingScreenshotScan)
         outState.putParcelable(STATE_INPUT_URI, inputUri)
         outState.putParcelable(STATE_OUTPUT_URI, outputUri)
         outState.putParcelable(STATE_PROTECTED_IMAGE_URI, protectedImageUri)
@@ -192,7 +184,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }, matchWrap())
         root.addView(TextView(this).apply {
-            text = state.message + (if (state.daysRemaining > 0) "\nالمدة المتبقية: ${state.daysRemaining} يوماً" else "") + (if (state.expiresAt > 0L) "\nتاريخ الانتهاء: " + android.text.format.DateFormat.format("yyyy-MM-dd", state.expiresAt) else "")
+            text = state.message +
+                (if (state.daysRemaining > 0) "\nالمدة المتبقية: ${state.daysRemaining} يوماً" else "") +
+                (if (state.expiresAt > 0L) "\nتاريخ الانتهاء: " + android.text.format.DateFormat.format("yyyy-MM-dd", state.expiresAt) else "")
             textSize = 16f
             setTextColor(if (state.active) Color.rgb(20, 125, 80) else Color.rgb(170, 65, 45))
             setPadding(0, dp(18), 0, dp(14))
@@ -248,6 +242,7 @@ class MainActivity : Activity() {
     private fun buildPdfScreen() {
         if (!ensureLicense()) return
         currentScreen = "pdf"
+        imageScreenActive = false
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(245, 247, 251))
@@ -281,9 +276,7 @@ class MainActivity : Activity() {
             minimumHeight = dp(230)
             contentDescription = "معاينة الصفحة الأولى"
         }
-        content.addView(previewImage, LinearLayout.LayoutParams(-1, dp(288)).apply {
-            bottomMargin = dp(4)
-        })
+        content.addView(previewImage, LinearLayout.LayoutParams(-1, dp(288)).apply { bottomMargin = dp(4) })
         selectedNameLabel = valueLabel("اسم الملف: لم يتم اختيار ملف").apply {
             setTextColor(Color.rgb(27, 42, 72))
             typeface = Typeface.DEFAULT_BOLD
@@ -297,9 +290,7 @@ class MainActivity : Activity() {
         }
         content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(26)).apply { bottomMargin = 0 })
 
-        content.addView(sectionTitle("اسم المستلم").apply {
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-        })
+        content.addView(sectionTitle("اسم المستلم").apply { setPadding(dp(2), dp(2), dp(2), dp(2)) })
         watermarkText = EditText(this).apply {
             textSize = 17f
             setSingleLine(false)
@@ -312,9 +303,7 @@ class MainActivity : Activity() {
         content.addView(watermarkText, matchWrap())
         watermarkText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                refreshPreview()
-            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshPreview() }
             override fun afterTextChanged(s: Editable?) {}
         })
         generateButton = primaryButton("إنشاء ومشاركة PDF")
@@ -325,7 +314,7 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-        private fun showHome() {
+    private fun showHome() {
         currentScreen = "home"
         imageScreenActive = false
         val scroll = ScrollView(this).apply {
@@ -389,30 +378,21 @@ class MainActivity : Activity() {
             }, matchWrap())
         }
 
-        val pdf = primaryButton("حماية ملفات PDF")
-        root.addView(pdf, matchWrap())
-        pdf.setOnClickListener { buildPdfScreen() }
-
-        val images = primaryButton("حماية الصور")
-        root.addView(images, matchWrap())
-        images.setOnClickListener { buildImagesScreen() }
-
-        val inspect = coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
-        root.addView(inspect, matchWrap())
-        inspect.setOnClickListener { startUnifiedForensicScan() }
-
-        val croppedScreenshotExtract = coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
-        root.addView(croppedScreenshotExtract, matchWrap())
-        croppedScreenshotExtract.setOnClickListener { startForensicImageScan(screenshotMode = true) }
-
-        val registry = coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35))
-        root.addView(registry, matchWrap())
-        registry.setOnClickListener { showRecipientRegistryScreen() }
+        root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
+        root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
+        root.addView(coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
+            setOnClickListener { startUnifiedForensicScan() }
+        }, matchWrap())
+        root.addView(coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
+            setOnClickListener { startForensicImageScan(screenshotMode = true) }
+        }, matchWrap())
+        root.addView(coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35)).apply {
+            setOnClickListener { showRecipientRegistryScreen() }
+        }, matchWrap())
 
         setContentView(scroll)
     }
 
-        
     private fun exportRecipientBackup() {
         val password = EditText(this).apply {
             hint = "كلمة مرور النسخة (8 أحرف على الأقل)"
@@ -424,7 +404,12 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
-        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4)); addView(password, matchWrap()); addView(confirmation, matchWrap()) }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+            addView(password, matchWrap())
+            addView(confirmation, matchWrap())
+        }
         val dialog = AlertDialog.Builder(this).setTitle("إنشاء نسخة احتياطية مشفرة")
             .setMessage("ستُحفظ أسماء المستلمين ومعرفاتهم وأرقام هواتفهم داخل ملف مشفر.")
             .setView(fields).setNegativeButton("إلغاء", null).setPositiveButton("متابعة", null).create()
@@ -438,11 +423,14 @@ class MainActivity : Activity() {
                     pendingRecipientBackup = RecipientBackupCrypto.encrypt(json.toByteArray(Charsets.UTF_8), pass.toCharArray())
                     dialog.dismiss()
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE); type = "application/octet-stream"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
                         putExtra(Intent.EXTRA_TITLE, "recipient_registry_backup.krb")
                     }
                     startActivityForResult(intent, EXPORT_RECIPIENT_BACKUP)
-                } catch (error: Exception) { password.error = error.localizedMessage ?: "تعذر إنشاء النسخة" }
+                } catch (error: Exception) {
+                    password.error = error.localizedMessage ?: "تعذر إنشاء النسخة"
+                }
             }
         }
         dialog.show()
@@ -450,7 +438,8 @@ class MainActivity : Activity() {
 
     private fun importRecipientBackup() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivityForResult(intent, IMPORT_RECIPIENT_BACKUP)
@@ -462,7 +451,11 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4)); addView(password, matchWrap()) }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+            addView(password, matchWrap())
+        }
         val dialog = AlertDialog.Builder(this).setTitle("استعادة سجل المستلمين")
             .setMessage("أدخل كلمة المرور لفك تشفير النسخة المختارة.")
             .setView(body).setNegativeButton("إلغاء", null).setPositiveButton("استعادة", null).create()
@@ -477,7 +470,10 @@ class MainActivity : Activity() {
                             ?: throw IllegalStateException("تعذر قراءة ملف النسخة الاحتياطية")
                         val plain = RecipientBackupCrypto.decrypt(bytes, pass.toCharArray())
                         val count = ForensicRecipientRegistry(this).restoreBackupJson(String(plain, Charsets.UTF_8))
-                        runOnUiThread { showRecipientRegistryScreen(); toast("تمت استعادة $count مستلماً مع الحفاظ على المعرفات") }
+                        runOnUiThread {
+                            showRecipientRegistryScreen()
+                            toast("تمت استعادة $count مستلماً مع الحفاظ على المعرفات")
+                        }
                     } catch (error: Exception) {
                         runOnUiThread {
                             AlertDialog.Builder(this).setTitle("تعذرت الاستعادة")
@@ -507,8 +503,12 @@ class MainActivity : Activity() {
         }
         scroll.addView(content)
         val backupActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        backupActions.addView(coloredSecondaryButton("نسخ احتياطي مشفر", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply { setOnClickListener { exportRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
-        backupActions.addView(coloredSecondaryButton("استعادة نسخة", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply { setOnClickListener { importRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        backupActions.addView(coloredSecondaryButton("نسخ احتياطي مشفر", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply {
+            setOnClickListener { exportRecipientBackup() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+        backupActions.addView(coloredSecondaryButton("استعادة نسخة", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply {
+            setOnClickListener { importRecipientBackup() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
         content.addView(backupActions, matchWrap())
         content.addView(TextView(this).apply {
             text = "عدد المستلمين: ${store.count()}"
@@ -542,10 +542,14 @@ class MainActivity : Activity() {
                     val withPhone = store.updateRecipientPhone(saved.id, phone)
                     showRecipientRegistryScreen()
                     toast(if (editing == null) "تم إنشاء المعرف: ${withPhone.id}" else "تم تعديل البيانات مع الاحتفاظ بالمعرف")
-                } catch (error: Exception) { nameInput.error = error.localizedMessage ?: "تعذر حفظ بيانات المستلم" }
+                } catch (error: Exception) {
+                    nameInput.error = error.localizedMessage ?: "تعذر حفظ بيانات المستلم"
+                }
             }
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
-        formActions.addView(coloredSecondaryButton("إلغاء", "#EF5350", "#C62828", "#A51F1F", Color.WHITE).apply { setOnClickListener { showRecipientRegistryScreen() } }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        formActions.addView(coloredSecondaryButton("إلغاء", "#EF5350", "#C62828", "#A51F1F", Color.WHITE).apply {
+            setOnClickListener { showRecipientRegistryScreen() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
         content.addView(formActions, matchWrap())
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val listToggle = coloredSecondaryButton("إظهار قائمة المستلمين", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE)
@@ -562,7 +566,9 @@ class MainActivity : Activity() {
         } else recipients.forEach { recipient ->
             val card = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(5), dp(8), dp(5))
-                background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.rgb(220, 228, 239)) }
+                background = GradientDrawable().apply {
+                    setColor(Color.WHITE); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.rgb(220, 228, 239))
+                }
                 elevation = dp(2).toFloat()
             }
             card.addView(TextView(this@MainActivity).apply { text = recipient.name; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(27, 42, 72)) })
@@ -580,10 +586,15 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity).setTitle("حذف المستلم")
                         .setMessage("سيُحذف ربط الاسم بالمعرف، ولن يُعاد استخدام هذا المعرف لاحقاً. هل تريد المتابعة؟")
-                        .setNegativeButton("إلغاء", null)
+                        .setNegativeButton("إلاء", null)
                         .setPositiveButton("حذف") { _, _ ->
-                            try { store.deleteRecipient(recipient.id); showRecipientRegistryScreen(); toast("تم حذف المستلم وحجز معرفه نهائياً") }
-                            catch (error: Exception) { toast(error.localizedMessage ?: "تعذر حذف المستلم") }
+                            try {
+                                store.deleteRecipient(recipient.id)
+                                showRecipientRegistryScreen()
+                                toast("تم حذف المستلم وحجز معرفه نهائياً")
+                            } catch (error: Exception) {
+                                toast(error.localizedMessage ?: "تعذر حذف المستلم")
+                            }
                         }.show()
                 }
             }, LinearLayout.LayoutParams(0, dp(40), 1f))
@@ -604,7 +615,6 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(245, 247, 251))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        // Header labels removed as requested.
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val scroll = ScrollView(this).apply {
@@ -635,9 +645,7 @@ class MainActivity : Activity() {
             minimumHeight = dp(220)
             contentDescription = "معاينة الصورة الأصلية"
         }
-        content.addView(imagePreviewImage, LinearLayout.LayoutParams(-1, dp(288)).apply {
-            bottomMargin = dp(4)
-        })
+        content.addView(imagePreviewImage, LinearLayout.LayoutParams(-1, dp(288)).apply { bottomMargin = dp(4) })
         selectedImageNameLabel = valueLabel("اسم الصورة: لم يتم اختيار صورة").apply {
             setTextColor(Color.rgb(27, 42, 72))
             typeface = Typeface.DEFAULT_BOLD
@@ -647,9 +655,7 @@ class MainActivity : Activity() {
         imagePreviewHint = valueLabel("")
         content.addView(imagePreviewHint, LinearLayout.LayoutParams(-1, dp(26)).apply { bottomMargin = 0 })
 
-        content.addView(sectionTitle("اسم المستلم").apply {
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-        })
+        content.addView(sectionTitle("اسم المستلم").apply { setPadding(dp(2), dp(2), dp(2), dp(2)) })
         watermarkText = EditText(this).apply {
             textSize = 17f
             minLines = 1
@@ -661,9 +667,7 @@ class MainActivity : Activity() {
         content.addView(watermarkText, matchWrap())
         watermarkText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                refreshImagePreview()
-            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshImagePreview() }
             override fun afterTextChanged(s: Editable?) {}
         })
 
@@ -691,7 +695,6 @@ class MainActivity : Activity() {
             try {
                 bitmap = decodeImageBitmap(source, 1200)
                     ?: throw IllegalStateException("تعذر فك ترميز الصورة أو أن الصيغة غير مدعومة")
-                // Preview stays visually unchanged; the forensic signal is applied only to exported output.
                 val result = bitmap
                 bitmap = null
                 runOnUiThread {
@@ -728,11 +731,9 @@ class MainActivity : Activity() {
                 val width = max(1, (page.width * scale).toInt())
                 val height = max(1, (page.height * scale).toInt())
                 bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap!!)
-                canvas.drawColor(Color.WHITE)
+                Canvas(bitmap!!).drawColor(Color.WHITE)
                 page.render(bitmap!!, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 page.close()
-                // Keep the preview pristine; watermarking is performed only for exported copies.
                 val result = bitmap
                 runOnUiThread {
                     if (!isFinishing && requestId == previewRequest.get()) {
@@ -811,7 +812,12 @@ class MainActivity : Activity() {
     private fun beginProcessing(message: String, title: String = "جارٍ إنشاء النسخة المحمية") {
         val label = TextView(this).apply { text = message; textSize = 14f; setTextColor(Color.rgb(35, 48, 72)); setPadding(dp(4), dp(4), dp(4), dp(12)) }
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0 }
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); addView(label, matchWrap()); addView(bar, matchWrap()) }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            addView(label, matchWrap())
+            addView(bar, matchWrap())
+        }
         processingLabel = label; processingBar = bar
         processingDialog = AlertDialog.Builder(this).setTitle(title).setView(body).setCancelable(false).create()
         processingDialog?.show()
@@ -825,15 +831,8 @@ class MainActivity : Activity() {
         runOnUiThread { processingDialog?.dismiss(); processingDialog = null; processingBar = null; processingLabel = null }
     }
 
-
     private fun matchWrap() = LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         bottomMargin = dp(8)
-    }
-
-    private fun simpleListener(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) = onChange(progress)
-        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
     }
 
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
@@ -843,83 +842,53 @@ class MainActivity : Activity() {
             if (requestCode == EXPORT_RECIPIENT_BACKUP) pendingRecipientBackup = null
             return
         }
-        if (requestCode == EXPORT_RECIPIENT_BACKUP && data.data != null) {
-            val bytes = pendingRecipientBackup
-            pendingRecipientBackup = null
-            if (bytes != null) {
-                try {
-                    contentResolver.openOutputStream(data.data!!, "w")?.use { it.write(bytes) }
-                        ?: throw IllegalStateException("تعذر فتح ملف النسخة للحفظ")
-                    toast("تم حفظ النسخة الاحتياطية المشفرة")
-                } catch (error: Exception) { toast("تعذر حفظ النسخة: ${error.localizedMessage ?: "خطأ غير معروف"}") }
+        when (requestCode) {
+            EXPORT_RECIPIENT_BACKUP -> data.data?.let { uri ->
+                val bytes = pendingRecipientBackup
+                pendingRecipientBackup = null
+                if (bytes != null) {
+                    try {
+                        contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("تعذر فتح ملف النسخة للحفظ")
+                        toast("تم حفظ النسخة الاحتياطية المشفرة")
+                    } catch (error: Exception) {
+                        toast("تعذر حفظ النسخة: ${error.localizedMessage ?: "خطأ غير معروف"}")
+                    }
+                }
             }
-            return
-        }
-        if (requestCode == IMPORT_RECIPIENT_BACKUP && data.data != null) {
-            promptRecipientBackupPassword(data.data!!)
-            return
-        }
-        if (requestCode == SHARE_OR_SAVE && data.data != null) {
-            saveSharedPdfTo(data.data!!)
-            return
-        }
-        if (requestCode == SHARE_OR_SAVE_IMAGE && data.data != null) {
-            saveSharedImageTo(data.data!!)
-            return
-        }
-        if (requestCode == PICK_SCAN_IMAGE && data.data != null) {
-            processForensicImageScan(data.data!!, pendingScreenshotScan)
-            return
-        }
-        if (requestCode == PICK_SCAN_PDF && data.data != null) {
-            processForensicPdfScan(data.data!!)
-            return
-        }
-        if (requestCode == PICK_SCAN_ANY && data.data != null) {
-            val uri = data.data!!
-            val mime = contentResolver.getType(uri).orEmpty().lowercase()
-            val name = queryDisplayName(uri).orEmpty().lowercase()
-            if (mime == "application/pdf" || name.endsWith(".pdf")) {
-                processForensicPdfScan(uri)
-            } else if (mime.startsWith("image/") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")) {
-                processForensicImageScan(uri, screenshotMode = false)
-            } else {
-                toast("يرجى اختيار ملف PDF أو صورة صالحة")
+            IMPORT_RECIPIENT_BACKUP -> data.data?.let { promptRecipientBackupPassword(it) }
+            SHARE_OR_SAVE -> data.data?.let { saveSharedPdfTo(it) }
+            SHARE_OR_SAVE_IMAGE -> data.data?.let { saveSharedImageTo(it) }
+            PICK_SCAN_IMAGE -> data.data?.let { processForensicImageScan(it, pendingScreenshotScan) }
+            PICK_SCAN_PDF -> data.data?.let { processForensicPdfScan(it) }
+            PICK_SCAN_ANY -> data.data?.let { uri ->
+                val mime = contentResolver.getType(uri).orEmpty().lowercase()
+                val name = queryDisplayName(uri).orEmpty().lowercase()
+                if (mime == "application/pdf" || name.endsWith(".pdf")) {
+                    processForensicPdfScan(uri)
+                } else if (mime.startsWith("image/") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")) {
+                    processForensicImageScan(uri, screenshotMode = false)
+                } else {
+                    toast("يرجى اختيار ملف PDF أو صورة صالحة")
+                }
             }
-            return
+            PICK_IMAGES -> data.data?.let { uri ->
+                selectedImageUris.clear()
+                selectedImageUris.add(uri)
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                selectedImageName = queryDisplayName(uri) ?: "image.jpg"
+                selectedImageNameLabel.text = "اسم الصورة: $selectedImageName"
+                refreshImagePreview()
+            }
+            PICK_PDF -> data.data?.let { uri ->
+                inputUri = uri
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                selectedName = queryDisplayName(uri) ?: "document.pdf"
+                selectedNameLabel.text = "اسم الملف: $selectedName"
+                previewHint.text = "جارٍ إنشاء المعاينة..."
+                refreshPreview()
+            }
         }
-
-        if (requestCode == PICK_IMAGES && data.data != null) {
-            val uri = data.data!!
-            selectedImageUris.clear()
-            selectedImageUris.add(uri)
-            try {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {}
-            selectedImageName = queryDisplayName(uri) ?: "image"
-            selectedImageNameLabel.text = "اسم الصورة: $selectedImageName"
-            refreshImagePreview()
-            return
-        }
-        if (requestCode == PICK_PDF && data.data != null) {
-            val uri = data.data!!
-            inputUri = uri
-            try {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {}
-            selectedName = queryDisplayName(uri) ?: "document.pdf"
-            selectedNameLabel.text = "اسم الملف: $selectedName"
-            previewHint.text = "جارٍ إنشاء المعاينة..."
-            refreshPreview()
-        }
-    }
-
-    private fun showEnginePendingDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("محرك حماية PDF غير موصول بعد")
-            .setMessage("تم توصيل مسار الزرع والفحص التجريبي للصور. أما حماية PDF واستخراجه فلم يُوصلا بعد؛ لذلك لن ننشئ ملف PDF عاديًا على أنه محمي.")
-            .setPositiveButton("حسناً", null)
-            .show()
     }
 
     private fun startUnifiedForensicScan() {
@@ -1000,11 +969,8 @@ class MainActivity : Activity() {
         }
     }
 
-
     private fun validateRecipientBeforeProtection(): Boolean {
         val enteredName = watermarkText.text?.toString().orEmpty()
-        // Resolve both the registered name and its permanent ID exactly once per protection action.
-        // The next protection action resolves again, so changing the name cannot reuse a prior ID.
         activeProtectionRecipient = ForensicRecipientRegistry(this).findByName(enteredName)
         if (activeProtectionRecipient != null) return true
 
@@ -1043,7 +1009,11 @@ class MainActivity : Activity() {
                     mime.equals("image/webp", true) -> Bitmap.CompressFormat.WEBP
                     else -> Bitmap.CompressFormat.JPEG
                 }
-                val extension = when (format) { Bitmap.CompressFormat.PNG -> ".png"; Bitmap.CompressFormat.WEBP -> ".webp"; else -> ".jpg" }
+                val extension = when (format) {
+                    Bitmap.CompressFormat.PNG -> ".png"
+                    Bitmap.CompressFormat.WEBP -> ".webp"
+                    else -> ".jpg"
+                }
                 val base = selectedImageName.substringBeforeLast( . , selectedImageName).ifBlank { "protected_image" }
                 val outputDir = File(cacheDir, "forensic-protected").apply { mkdirs() }
                 val outputFile = File(outputDir, base + "_protected" + extension)
@@ -1072,12 +1042,10 @@ class MainActivity : Activity() {
     }
 
     private fun shareImage(uri: Uri) {
-        // Keep the original filename in the share metadata and use the actual output MIME type.
         val name = selectedImageName
         val mimeType = contentResolver.getType(uri)
             ?.takeIf { it.startsWith("image/") }
-            ?: selectedImageUris.firstOrNull()?.let { contentResolver.getType(it) }
-                ?.takeIf { it.startsWith("image/") }
+            ?: selectedImageUris.firstOrNull()?.let { contentResolver.getType(it) }?.takeIf { it.startsWith("image/") }
             ?: "image/*"
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
@@ -1099,82 +1067,6 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun saveIntoKhatmFolder(
-        sources: List<Uri>,
-        fileNames: List<String>,
-        mimeType: String,
-        onComplete: (Int, Int) -> Unit
-    ) {
-        if (sources.isEmpty() || sources.size != fileNames.size) {
-            toast("لا توجد ملفات جاهزة للحفظ")
-            return
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            val createIntent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = mimeType
-                putExtra(Intent.EXTRA_TITLE, fileNames.first())
-            }
-            startActivityForResult(createIntent, if (mimeType == "application/pdf") SHARE_OR_SAVE else SHARE_OR_SAVE_IMAGE)
-            toast("اختر مجلد الحفظ في نافذة الهاتف")
-            return
-        }
-        executor.execute {
-            var saved = 0
-            for (index in sources.indices) {
-                var destination: Uri? = null
-                try {
-                    val outputName = nextAvailableDisplayName(fileNames[index], mimeType)
-                    val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, outputName)
-                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, "أرشيف نظام الحماية/" + if (mimeType == "application/pdf") "المستندات/" else "الصور/")
-                        put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    }
-                    destination = contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
-                        ?: throw IllegalStateException("تعذر إنشاء الملف في مجلد التنزيلات")
-                    val input = contentResolver.openInputStream(sources[index])
-                        ?: throw IllegalStateException("تعذر قراءة الملف المصدر")
-                    val output = contentResolver.openOutputStream(destination, "w")
-                        ?: throw IllegalStateException("تعذر فتح الملف للحفظ")
-                    input.use { src -> output.use { dst -> src.copyTo(dst) } }
-                    val completed = ContentValues().apply {
-                        put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    }
-                    contentResolver.update(destination, completed, null, null)
-                    saved++
-                } catch (_: Exception) {
-                    if (destination != null) {
-                        try { contentResolver.delete(destination, null, null) } catch (_: Exception) {}
-                    }
-                }
-            }
-            runOnUiThread { onComplete(saved, sources.size) }
-        }
-    }
-
-    private fun nextAvailableDisplayName(requestedName: String, mimeType: String): String {
-        val dot = requestedName.lastIndexOf( . )
-        val base = if (dot > 0) requestedName.substring(0, dot) else requestedName
-        val extension = if (dot > 0) requestedName.substring(dot) else ""
-        val relativePath = "أرشيف نظام الحماية/" + if (mimeType == "application/pdf") "المستندات/" else "الصور/"
-        var candidate = requestedName
-        var index = 1
-        while (true) {
-            val cursor = contentResolver.query(
-                MediaStore.Files.getContentUri("external"),
-                arrayOf(MediaStore.MediaColumns._ID),
-                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-                arrayOf(candidate, relativePath),
-                null
-            )
-            val exists = cursor?.use { it.moveToFirst() } ?: false
-            if (!exists) return candidate
-            candidate = "$base ($index)$extension"
-            index++
-        }
-    }
-
     private fun saveSharedImageTo(destination: Uri) {
         val source = protectedImageUri ?: run {
             toast("لا توجد صورة محمية جاهزة للحفظ")
@@ -1182,14 +1074,10 @@ class MainActivity : Activity() {
         }
         executor.execute {
             try {
-                val input = contentResolver.openInputStream(source)
-                    ?: throw IllegalStateException("تعذر فتح الصورة المحمية")
-                val output = contentResolver.openOutputStream(destination, "w")
-                    ?: throw IllegalStateException("تعذر إنشاء ملف الصورة")
+                val input = contentResolver.openInputStream(source) ?: throw IllegalStateException("تعذر فتح الصورة المحمية")
+                val output = contentResolver.openOutputStream(destination, "w") ?: throw IllegalStateException("تعذر إنشاء ملف الصورة")
                 input.use { src -> output.use { dst -> src.copyTo(dst) } }
-                runOnUiThread {
-                    toast("تم حفظ الصورة المحمية بنجاح")
-                }
+                runOnUiThread { toast("تم حفظ الصورة المحمية بنجاح") }
             } catch (e: Exception) {
                 runOnUiThread { toast("تعذر حفظ الصورة: ${e.localizedMessage ?: "خطأ غير معروف"}") }
             }
@@ -1197,8 +1085,6 @@ class MainActivity : Activity() {
     }
 
     private fun imageProcessingMaxDimension(): Int {
-        // Raise the working resolution on devices with sufficient heap, while keeping
-        // a conservative pixel budget to reduce the risk of out-of-memory failures.
         val heapBytes = Runtime.getRuntime().maxMemory()
         val safePixelBudget = (heapBytes * 0.22 / 4.0).toLong().coerceAtLeast(1L)
         val memoryBoundDimension = kotlin.math.sqrt(safePixelBudget.toDouble()).toInt()
@@ -1223,9 +1109,8 @@ class MainActivity : Activity() {
         }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
-        } ?: throw IllegalStateException("تعذر فتح ملف الصورة")
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: throw IllegalStateException("تعذر فتح ملف الصورة")
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw IllegalStateException("الملف المختار ليس صورة صالحة")
         }
@@ -1236,9 +1121,8 @@ class MainActivity : Activity() {
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inMutable = true
         }
-        val decoded = contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        } ?: throw IllegalStateException("تعذر فك ترميز الصورة")
+        val decoded = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IllegalStateException("تعذر فك ترميز الصورة")
 
         val rotation = try {
             contentResolver.openInputStream(uri)?.use { ExifInterface(it).rotationDegrees } ?: 0
@@ -1249,46 +1133,6 @@ class MainActivity : Activity() {
         if (oriented !== decoded) decoded.recycle()
         return oriented
     }
-
-
-    private fun shareImages(uris: ArrayList<Uri>) {
-        if (uris.isEmpty()) { toast("لم يتم إنشاء صور"); return }
-        val names = uris.indices.map { index ->
-            if (index == 0) selectedImageName else queryDisplayName(uris[index]) ?: "image_${index + 1}"
-        }
-        val mimeTypes = uris.map { uri ->
-            contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/*"
-        }.distinct()
-        val mimeType = if (mimeTypes.size == 1) mimeTypes.first() else "image/*"
-        val intent = if (uris.size == 1) {
-            Intent(Intent.ACTION_SEND).apply {
-                type = mimeType
-                putExtra(Intent.EXTRA_STREAM, uris[0])
-                clipData = ClipData.newUri(contentResolver, names[0], uris[0])
-            }
-        } else {
-            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = mimeType
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                clipData = ClipData.newUri(contentResolver, names[0], uris[0])
-                for (i in 1 until uris.size) clipData?.addItem(ClipData.Item(uris[i]))
-            }
-        }
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val saveIntent = Intent(this, SaveToPhoneActivity::class.java).apply {
-            action = SaveToPhoneActivity.ACTION_SAVE
-            putParcelableArrayListExtra(SaveToPhoneActivity.EXTRA_URIS, uris)
-            putStringArrayListExtra(SaveToPhoneActivity.EXTRA_NAMES, ArrayList(names))
-            putExtra(SaveToPhoneActivity.EXTRA_MIME, mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = ClipData.newUri(contentResolver, names[0], uris[0])
-            for (i in 1 until uris.size) clipData?.addItem(ClipData.Item(uris[i]))
-        }
-        startActivity(Intent.createChooser(intent, "مشاركة الصور المحمية").apply {
-            putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(saveIntent))
-        })
-    }
-
 
     private fun prepareOutput() {
         if (!validateRecipientBeforeProtection()) return
@@ -1331,16 +1175,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun pickPdfForensicScan() {
-        if (!ensureLicense()) return
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/pdf"
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }
-        startActivityForResult(intent, PICK_SCAN_PDF)
-    }
-
     private fun processForensicPdfScan(uri: Uri) {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
         beginProcessing("جارٍ فحص جميع صفحات ملف PDF بحثاً عن معرف المستلم...", "فحص PDF المحمي")
@@ -1374,8 +1208,7 @@ class MainActivity : Activity() {
     }
 
     private fun shareOutput() {
-        val uri = outputUri
-        if (uri == null) {
+        val uri = outputUri ?: run {
             toast("أنشئ النسخة أولاً")
             return
         }
@@ -1409,25 +1242,18 @@ class MainActivity : Activity() {
                 val input = contentResolver.openInputStream(source) ?: throw IllegalStateException("تعذر فتح النسخة")
                 val output = contentResolver.openOutputStream(destination, "w") ?: throw IllegalStateException("تعذر إنشاء الملف")
                 input.use { src -> output.use { dst -> src.copyTo(dst) } }
-                runOnUiThread {
-                    toast("تم حفظ نسخة PDF بنجاح")
-                }
+                runOnUiThread { toast("تم حفظ نسخة PDF بنجاح") }
             } catch (e: Exception) {
                 runOnUiThread { toast("تعذر الحفظ: " + (e.localizedMessage ?: "خطأ غير معروف")) }
             }
         }
     }
 
-    private fun toast(message: String) =
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onBackPressed() {
-        if (currentScreen != "home") {
-            showHome()
-        } else {
-            super.onBackPressed()
-        }
+        if (currentScreen != "home") showHome() else super.onBackPressed()
     }
 
     override fun onDestroy() {
