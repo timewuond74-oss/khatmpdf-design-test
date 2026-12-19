@@ -1014,7 +1014,7 @@ class MainActivity : Activity() {
                     Bitmap.CompressFormat.WEBP -> ".webp"
                     else -> ".jpg"
                 }
-                val base = selectedImageName.substringBeforeLast( . , selectedImageName).ifBlank { "protected_image" }
+                val base = selectedImageName.substringBeforeLast('.', selectedImageName).ifBlank { "protected_image" }
                 val outputDir = File(cacheDir, "forensic-protected").apply { mkdirs() }
                 val outputFile = File(outputDir, base + "_protected" + extension)
                 FileOutputStream(outputFile).use { stream ->
@@ -1148,7 +1148,7 @@ class MainActivity : Activity() {
             try {
                 val descriptor = contentResolver.openFileDescriptor(sourceUri, "r")
                     ?: throw IllegalStateException("تعذر فتح ملف PDF المختار")
-                val base = selectedName.substringBeforeLast( . , selectedName).ifBlank { "document" }
+                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }
                     .replace("/", "_").replace("\\", "_")
                 val outputDir = File(cacheDir, "forensic-protected-pdf").apply { mkdirs() }
                 val outputFile = File(outputDir, base + "_protected.pdf")
