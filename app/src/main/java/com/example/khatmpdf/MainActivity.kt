@@ -868,8 +868,7 @@ private fun isActivityAlive(): Boolean {
                     processForensicPdfScan(uri)
                 } else if (mime.startsWith("image/") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")) {
                     processForensicImageScan(uri, screenshotMode = false, fallbackToScreenshot = true)
-                }
-             } else
+                } else {
                     toast("يرجى اختيار ملف PDF أو صورة صالحة")
                 }
             }
@@ -891,7 +890,7 @@ private fun isActivityAlive(): Boolean {
             }
         }
     }
-
+    
     private fun startUnifiedForensicScan() {
         if (!ensureLicense()) return
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
