@@ -20,8 +20,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -111,6 +109,10 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 901)
         }
     }
+    
+private fun isActivityAlive(): Boolean {
+        return !isFinishing && !isDestroyed
+    }
 
     private fun restoreScreenState(state: Bundle) {
         pendingScreenshotScan = state.getBoolean(STATE_PENDING_SCREENSHOT_SCAN, false)
@@ -136,6 +138,10 @@ class MainActivity : Activity() {
                 if (selectedImageUris.isNotEmpty()) refreshImagePreview()
             }
             "recipients" -> showRecipientRegistryScreen()
+            "cropped_comparison" -> {
+                currentScreen = "cropped_comparison"
+                CroppedComparisonManager.showScreen(this) { showHome() }
+            }
             else -> showHome()
         }
     }
@@ -286,9 +292,8 @@ class MainActivity : Activity() {
         previewHint = valueLabel("").apply {
             maxLines = 2
             gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(48)
         }
-        content.addView(previewHint, LinearLayout.LayoutParams(-1, dp(26)).apply { bottomMargin = 0 })
+        content.addView(previewHint, matchWrap())
 
         content.addView(sectionTitle("اسم المستلم").apply { setPadding(dp(2), dp(2), dp(2), dp(2)) })
         watermarkText = EditText(this).apply {
@@ -301,11 +306,6 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         content.addView(watermarkText, matchWrap())
-        watermarkText.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshPreview() }
-            override fun afterTextChanged(s: Editable?) {}
-        })
         generateButton = primaryButton("إنشاء ومشاركة PDF")
         content.addView(generateButton, matchWrap())
         generateButton.setOnClickListener { prepareOutput() }
@@ -317,6 +317,7 @@ class MainActivity : Activity() {
     private fun showHome() {
         currentScreen = "home"
         imageScreenActive = false
+        CroppedComparisonManager.clearUiReferences()
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = true
@@ -383,11 +384,14 @@ class MainActivity : Activity() {
         root.addView(coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
             setOnClickListener { CroppedComparisonManager.showScreen(this@MainActivity) { showHome() } }
         }, matchWrap())
-        root.addView(coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
-            setOnClickListener { startForensicImageScan(screenshotMode = true) }
+        root.addView(coloredSecondaryButton("استخراج العلامة بالمقارنة (لقطة مقصوصة)", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
+            setOnClickListener {
+                currentScreen = "cropped_comparison"
+                CroppedComparisonManager.showScreen(this@MainActivity) { showHome() }
+            }
         }, matchWrap())
-        root.addView(coloredSecondaryButton("إدارة سجل المستلمين والمعرفات", "#90EE90", "#66C266", "#4F9D4F", Color.rgb(24, 55, 35)).apply {
-            setOnClickListener { showRecipientRegistryScreen() }
+        root.addView(coloredSecondaryButton("فحص ملف محمي (صورة أو PDF)", "#0099CC", "#0077A3", "#005C80", Color.WHITE).apply {
+            setOnClickListener { startUnifiedForensicScan() }
         }, matchWrap())
 
         setContentView(scroll)
@@ -581,12 +585,12 @@ class MainActivity : Activity() {
                 textSize = 12f; setTextColor(Color.rgb(70, 82, 102)); setPadding(0, 0, 0, dp(3))
             })
             val actions = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            actions.addView(secondaryButton("تعديل").apply { setOnClickListener { showRecipientRegistryScreen(recipient) } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) })
+            actions.addView(secondaryButton("تعديل").apply { setOnClickListener { showRecipientRegistryScreen(recipient) } }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
             actions.addView(secondaryButton("حذف").apply {
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity).setTitle("حذف المستلم")
                         .setMessage("سيُحذف ربط الاسم بالمعرف، ولن يُعاد استخدام هذا المعرف لاحقاً. هل تريد المتابعة؟")
-                        .setNegativeButton("إلاء", null)
+                        .setNegativeButton("إلغاء", null)
                         .setPositiveButton("حذف") { _, _ ->
                             try {
                                 store.deleteRecipient(recipient.id)
@@ -665,12 +669,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         content.addView(watermarkText, matchWrap())
-        watermarkText.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshImagePreview() }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
+        
         imageProtectButton = primaryButton("إنشاء ومشاركة الصورة")
         content.addView(imageProtectButton, matchWrap())
         imageProtectButton.setOnClickListener { prepareImagesOutput() }
@@ -868,8 +867,9 @@ class MainActivity : Activity() {
                 if (mime == "application/pdf" || name.endsWith(".pdf")) {
                     processForensicPdfScan(uri)
                 } else if (mime.startsWith("image/") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")) {
-                    processForensicImageScan(uri, screenshotMode = false)
-                } else {
+                    processForensicImageScan(uri, screenshotMode = false, fallbackToScreenshot = true)
+                }
+             } else
                     toast("يرجى اختيار ملف PDF أو صورة صالحة")
                 }
             }
@@ -914,7 +914,7 @@ class MainActivity : Activity() {
         startActivityForResult(intent, PICK_SCAN_IMAGE)
     }
 
-    private fun processForensicImageScan(uri: Uri, screenshotMode: Boolean) {
+    private fun processForensicImageScan(uri: Uri, screenshotMode: Boolean, fallbackToScreenshot: Boolean = false) {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
         beginProcessing(if (screenshotMode) "جارٍ مزامنة لقطة الشاشة والبحث عن المعرف..." else "جارٍ فحص الصورة المحمية...", "فحص البصمة الجنائية")
         executor.execute {
@@ -922,10 +922,16 @@ class MainActivity : Activity() {
             try {
                 bitmap = decodeImageBitmap(uri, imageProcessingMaxDimension())
                     ?: throw IllegalStateException("تعذر فك ترميز الصورة")
-                val result = if (screenshotMode) {
+                var result = if (screenshotMode) {
                     forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken()) { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) }
                 } else {
                     forensicBitmapEngine.inspectImage(bitmap!!, ForensicCancellationToken()) { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) }
+                }
+                if (!screenshotMode && fallbackToScreenshot && result.status != ForensicScanStatus.MATCH) {
+                    updateProcessing(45, "جارٍ تجربة المزامنة متعددة المقاييس للقطات الشاشة...")
+                    result = forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken()) { p ->
+                        updateProcessing(p.percent, p.detail ?: p.stage.name)
+                    }
                 }
                 val recipient = result.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
                 runOnUiThread {
@@ -1005,14 +1011,22 @@ class MainActivity : Activity() {
                     updateProcessing(p.percent, p.detail ?: p.stage.name)
                 }
                 val mime = contentResolver.getType(sourceUri) ?: "image/jpeg"
+                val webpFormat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
+                    @Suppress("DEPRECATION")
+                    Bitmap.CompressFormat.WEBP
+                }
+                val isPng = mime.equals("image/png", true)
+                val isWebp = mime.equals("image/webp", true)
                 val format = when {
-                    mime.equals("image/png", true) -> Bitmap.CompressFormat.PNG
-                    mime.equals("image/webp", true) -> Bitmap.CompressFormat.WEBP
+                    isPng -> Bitmap.CompressFormat.PNG
+                    isWebp -> webpFormat
                     else -> Bitmap.CompressFormat.JPEG
                 }
-                val extension = when (format) {
-                    Bitmap.CompressFormat.PNG -> ".png"
-                    Bitmap.CompressFormat.WEBP -> ".webp"
+                val extension = when {
+                    isPng -> ".png"
+                    isWebp -> ".webp"
                     else -> ".jpg"
                 }
                 val base = selectedImageName.substringBeforeLast('.', selectedImageName).ifBlank { "protected_image" }
@@ -1250,20 +1264,32 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    private fun toast(message: String) {
+        if (isActivityAlive()) {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
+    }
 
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onBackPressed() {
-        if (currentScreen != "home") showHome() else super.onBackPressed()
+        if (currentScreen != "home") {
+            showHome()
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
     }
 
     override fun onDestroy() {
         previewRequest.incrementAndGet()
         imagePreviewRequest.incrementAndGet()
-        executor.shutdown()
+        CroppedComparisonManager.clearUiReferences()
+        executor.shutdownNow()
         previewExecutor.shutdownNow()
         processingDialog?.dismiss()
         processingDialog = null
+        processingBar = null
+        processingLabel = null
         super.onDestroy()
     }
 }
