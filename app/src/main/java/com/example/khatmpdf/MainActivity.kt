@@ -925,15 +925,15 @@ private fun isActivityAlive(): Boolean {
                 bitmap = decodeImageBitmap(uri, imageProcessingMaxDimension())
                     ?: throw IllegalStateException("تعذر فك ترميز الصورة")
                 var result = if (screenshotMode) {
-                    forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken()) { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) }
+                    forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken(), onProgress = { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) })
                 } else {
                     forensicBitmapEngine.inspectImage(bitmap!!, ForensicCancellationToken()) { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) }
                 }
                 if (!screenshotMode && fallbackToScreenshot && result.status != ForensicScanStatus.MATCH) {
                     updateProcessing(45, "جارٍ تجربة المزامنة متعددة المقاييس للقطات الشاشة...")
-                    result = forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken()) { p ->
+                    result = forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken(), onProgress = { p ->
                         updateProcessing(p.percent, p.detail ?: p.stage.name)
-                    }
+                    })
                 }
                 val recipient = result.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
                 postToUi {
