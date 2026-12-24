@@ -405,6 +405,8 @@ class MainActivity : Activity() {
         val croppedScreenshotExtract = secondaryButton("استخراج العلامة من لقطة شاشة مقصوصة")
         root.addView(croppedScreenshotExtract, matchWrap())
         croppedScreenshotExtract.setOnClickListener {
+            CroppedComparisonManager.showScreen(this) { showHome() }
+        }
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "image/*"
@@ -772,6 +774,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (CroppedComparisonManager.handleActivityResult(this, requestCode, resultCode, data)) return
         if (resultCode != Activity.RESULT_OK || data == null) return
         if (requestCode == SHARE_OR_SAVE && data.data != null) {
             saveSharedPdfTo(data.data!!)
