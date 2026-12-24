@@ -89,22 +89,34 @@ internal object ForensicDctGeometrySynchronizer {
             screenshot.height.toFloat() / referencePage.height.toFloat()
         )
 
-        // Build dense scale candidates around the dimension ratio AND common screen/WhatsApp ratios
-        val scaleSet = linkedSetOf<Float>()
+        // Build scale candidates around the dimension ratio AND common screen/WhatsApp ratios
+        val rawScales = linkedSetOf<Float>()
         val multipliers = floatArrayOf(
-            1.0f, 0.98f, 1.02f, 0.96f, 1.04f, 0.94f, 1.06f, 0.92f, 1.08f,
-            0.90f, 1.10f, 0.85f, 1.15f, 0.80f, 1.20f, 0.75f, 0.70f, 0.65f, 0.60f, 0.50f
+            1.0f, 0.98f, 1.02f, 0.95f, 1.05f, 0.90f, 1.10f,
+            0.85f, 1.15f, 0.80f, 1.20f, 0.70f, 0.60f, 0.50f
         )
         for (m in multipliers) {
             val s = (baseRatio * m).coerceIn(0.20f, 1.50f)
-            scaleSet.add((s * 200f).roundToInt() / 200f)
+            rawScales.add((s * 100f).roundToInt() / 100f)
         }
-        // Also test direct common downscale ratios from 300-DPI PDF to phone screen
         for (direct in floatArrayOf(0.35f, 0.40f, 0.43f, 0.45f, 0.48f, 0.50f, 0.55f, 0.60f, 0.65f, 0.70f, 0.75f, 0.80f, 0.90f, 1.0f)) {
-            scaleSet.add(direct)
+            rawScales.add(direct)
         }
 
-        val shotNorm = normalizeLuma(screenshot)
+        // Deduplicate scales that differ by less than 0.015 to speed up matching
+        val scaleSet = mutableListOf<Float>()
+        for (candidate in rawScales.sorted()) {
+            if (scaleSet.none { kotlin.math.abs(it - candidate) < 0.015f }) {
+                scaleSet.add(candidate)
+            }
+        }
+
+        // Downsample by 2x for rapid coarse crop localization
+        val fastShotW = (screenshot.width / 2).coerceAtLeast(16)
+        val fastShotH = (screenshot.height / 2).coerceAtLeast(16)
+        val fastShot = ForensicDctCarrierCore.resizeBilinear(screenshot, fastShotW, fastShotH)
+        val fastShotNorm = normalizeLuma(fastShot)
+
         var totalTested = 0
 
         for (scale in scaleSet) {
@@ -113,17 +125,27 @@ internal object ForensicDctGeometrySynchronizer {
             val scaledRefH = (referencePage.height * scale).roundToInt()
             if (scaledRefW < screenshot.width || scaledRefH < screenshot.height) continue
 
-            val scaledRef = ForensicDctCarrierCore.resizeBilinear(referencePage, scaledRefW, scaledRefH)
-            val refNorm = normalizeLuma(scaledRef)
-
-            val match = locateCropOrigin(shotNorm, screenshot.width, screenshot.height, refNorm, scaledRefW, scaledRefH, cancellation)
-                ?: continue
-
-            val (cropXScaled, cropYScaled) = match
-
-            // Upscale the screenshot back to the original planted scale (1 / scale)
+            // Guard against OutOfMemoryError when upscaling high-res screenshots
             val restoredW = (screenshot.width / scale).roundToInt().coerceAtLeast(16)
             val restoredH = (screenshot.height / scale).roundToInt().coerceAtLeast(16)
+            if (max(restoredW, restoredH) > 4800) continue
+
+            // Fast coarse crop localization on half-resolution buffers
+            val fastRefW = (scaledRefW / 2).coerceAtLeast(fastShotW)
+            val fastRefH = (scaledRefH / 2).coerceAtLeast(fastShotH)
+            val fastRef = ForensicDctCarrierCore.resizeBilinear(referencePage, fastRefW, fastRefH)
+            val fastRefNorm = normalizeLuma(fastRef)
+
+            val coarseMatch = locateCropOrigin(
+                fastShotNorm, fastShotW, fastShotH,
+                fastRefNorm, fastRefW, fastRefH,
+                cancellation
+            ) ?: continue
+
+            val cropXScaled = coarseMatch.first * 2
+            val cropYScaled = coarseMatch.second * 2
+
+            // Upscale the screenshot back to the original planted scale (1 / scale)
             val restoredShot = ForensicDctCarrierCore.resizeBilinear(screenshot, restoredW, restoredH)
 
             val origCropX = (cropXScaled / scale).roundToInt()
@@ -261,8 +283,8 @@ internal object ForensicDctGeometrySynchronizer {
         ref: FloatArray, refW: Int, refH: Int,
         cancellation: ForensicCancellationToken
     ): Pair<Int, Int>? {
-        val coarseStep = 8
-        val sampleStep = 4
+        val coarseStep = 4
+        val sampleStep = 3
         var bestX = 0
         var bestY = 0
         var bestScore = Float.NEGATIVE_INFINITY
@@ -294,7 +316,7 @@ internal object ForensicDctGeometrySynchronizer {
             y += coarseStep
         }
 
-        // Fine 1-pixel refinement within +-8 pixels
+        // Fine 1-pixel refinement within +-4 pixels
         val minX = (bestX - coarseStep).coerceIn(0, refW - shotW)
         val maxX = (bestX + coarseStep).coerceIn(0, refW - shotW)
         val minY = (bestY - coarseStep).coerceIn(0, refH - shotH)

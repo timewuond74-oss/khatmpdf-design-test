@@ -41,6 +41,13 @@ internal object CroppedComparisonManager {
     private var statusLabel: TextView? = null
     private var runButton: Button? = null
 
+    fun clearUiReferences() {
+        refPdfLabel = null
+        shotLabel = null
+        statusLabel = null
+        runButton = null
+    }
+
     fun handleActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (resultCode != Activity.RESULT_OK || data?.data == null) return false
         val uri = data.data!!
@@ -177,10 +184,17 @@ internal object CroppedComparisonManager {
         content.addView(runButton, matchWrap())
 
         content.addView(secondaryBtn("العودة إلى الرئيسية").apply {
-            setOnClickListener { onBackHome() }
+            setOnClickListener {
+                clearUiReferences()
+                onBackHome()
+            }
         }, matchWrap())
 
         activity.setContentView(scroll)
+    }
+
+    private fun isAlive(activity: Activity): Boolean {
+        return !activity.isFinishing && !activity.isDestroyed
     }
 
     private fun executeComparison(activity: Activity) {
@@ -219,8 +233,10 @@ internal object CroppedComparisonManager {
 
         fun updateProgress(percent: Int, msg: String) {
             activity.runOnUiThread {
-                progressBar.progress = percent.coerceIn(0, 100)
-                progressLabel.text = msg
+                if (isAlive(activity) && dialog.isShowing) {
+                    progressBar.progress = percent.coerceIn(0, 100)
+                    progressLabel.text = msg
+                }
             }
         }
 
@@ -255,7 +271,8 @@ internal object CroppedComparisonManager {
                 val recipient = scanResult.recipientId?.let { ForensicRecipientRegistry(activity).findById(it) }
 
                 activity.runOnUiThread {
-                    dialog.dismiss()
+                    if (!isAlive(activity)) return@runOnUiThread
+                    if (dialog.isShowing) dialog.dismiss()
                     runButton?.isEnabled = true
                     statusLabel?.text = if (scanResult.status == ForensicScanStatus.MATCH) "تم العثور على البصمة" else "انتهى الفحص"
 
@@ -282,7 +299,8 @@ internal object CroppedComparisonManager {
                 }
             } catch (error: Exception) {
                 activity.runOnUiThread {
-                    dialog.dismiss()
+                    if (!isAlive(activity)) return@runOnUiThread
+                    if (dialog.isShowing) dialog.dismiss()
                     runButton?.isEnabled = true
                     statusLabel?.text = "حدث خطأ أثناء الفحص"
                     AlertDialog.Builder(activity)
