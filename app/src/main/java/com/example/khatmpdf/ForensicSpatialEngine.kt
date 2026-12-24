@@ -9,8 +9,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Perceptually masked, multi-scale spatial forensic engine.
- * Supports both blind extraction and reference-assisted extraction (comparing cropped screenshot against original PDF).
+ * Robust, screenshot-resilient spatial forensic engine.
+ * Uses 4x4 homogeneous macro-blocks and dense multi-scale search to survive
+ * screen capture downscaling, cropping, and WhatsApp/Facebook/Signal compression.
  */
 internal object ForensicSpatialEngine {
     private const val TILE = 256
@@ -41,7 +42,7 @@ internal object ForensicSpatialEngine {
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
             ?: throw IllegalStateException("تعذر إنشاء نسخة عمل للصورة")
 
-        // Dense tiling across the page so any cropped region captures at least one full tile
+        // Dense non-overlapping tiling across the entire page
         val positions = buildList {
             var y = 0
             while (y + TILE <= output.height) {
@@ -69,17 +70,17 @@ internal object ForensicSpatialEngine {
     }
 
     /**
-     * Blind extraction (without original file) using multi-scale pyramid and 1px alignment refinement.
+     * Blind extraction across full or cropped screenshots without needing the original file.
      */
     fun extract(source: Bitmap): ScanResult? {
-        if (source.width < 96 || source.height < 96) return null
+        if (source.width < 64 || source.height < 64) return null
         val maxDim = max(source.width, source.height)
-        val searchBitmap = if (maxDim > 1400) {
-            val scale = 1400f / maxDim
+        val searchBitmap = if (maxDim > 1600) {
+            val scale = 1600f / maxDim
             Bitmap.createScaledBitmap(
                 source,
-                max(96, (source.width * scale).roundToInt()),
-                max(96, (source.height * scale).roundToInt()),
+                max(64, (source.width * scale).roundToInt()),
+                max(64, (source.height * scale).roundToInt()),
                 true
             )
         } else source
@@ -91,16 +92,25 @@ internal object ForensicSpatialEngine {
         searchBitmap.getPixels(pixels, 0, width, 0, 0, width, height)
 
         try {
-            // Cover screenshot downscaling ratios (e.g., 300DPI PDF -> 1080p phone screen -> WhatsApp compression)
-            val candidateTileSizes = listOf(256, 224, 192, 160, 144, 128, 112, 96, 288, 320)
-                .filter { it <= width && it <= height }
+            // Dense scale pyramid covering 300DPI PDF -> phone screen -> WhatsApp compression
+            val candidateTileSizes = buildList {
+                var s = 256
+                while (s >= 64) {
+                    add(s)
+                    s -= 8
+                }
+                add(272)
+                add(288)
+                add(304)
+                add(320)
+            }.filter { it <= width && it <= height }
 
             for (tileSize in candidateTileSizes) {
                 val maxX = width - tileSize
                 val maxY = height - tileSize
-                val coarseStep = max(4, tileSize / 24)
+                val coarseStep = max(4, tileSize / 20)
 
-                // Stage 1: Coarse search by total signal energy
+                // Stage 1: Coarse search by total sync energy
                 var bestX = 0
                 var bestY = 0
                 var bestEnergy = Double.NEGATIVE_INFINITY
@@ -120,20 +130,23 @@ internal object ForensicSpatialEngine {
                     y += coarseStep
                 }
 
-                // Stage 2: Fine 1-pixel alignment around top candidate
-                val fineResult = searchNeighborhood(pixels, width, height, bestX, bestY, coarseStep, tileSize, "استخراج مباشر متعدد المقاييس")
+                // Stage 2: Fine 1-pixel alignment around top energy peak
+                val fineResult = searchNeighborhood(
+                    pixels, width, height, bestX, bestY, coarseStep + 2, tileSize,
+                    "استخراج مباشر متعدد المقاييس"
+                )
                 if (fineResult != null) return fineResult
 
-                // Stage 3: Full grid fallback if coarse energy was misled by heavy text edges
+                // Stage 3: Full grid sweep with 3px step if high-contrast text skewed the energy peak
                 var fy = 0
                 while (fy <= maxY) {
                     var fx = 0
                     while (fx <= maxX) {
                         val res = scanTile(pixels, width, height, fx, fy, tileSize, "استخراج مباشر شامل")
                         if (res != null) return res
-                        fx += 4
+                        fx += 3
                     }
-                    fy += 4
+                    fy += 3
                 }
             }
             return null
@@ -145,29 +158,27 @@ internal object ForensicSpatialEngine {
     /**
      * Reference-assisted extraction:
      * Aligns the cropped screenshot against the reference PDF page bitmap to find the exact crop location
-     * and scale ratio, then extracts the forensic signal cleanly.
+     * and scale ratio, then extracts the forensic signal.
      */
     fun extractWithReference(croppedScreenshot: Bitmap, referencePage: Bitmap): ScanResult? {
         if (croppedScreenshot.width < 64 || croppedScreenshot.height < 64) return null
 
-        // First try direct blind extraction on the screenshot itself
+        // Try direct blind extraction first
         extract(croppedScreenshot)?.let { return it }
 
-        // Estimate scale candidates by comparing screenshot dimensions to reference page dimensions
         val baseRatio = min(
             croppedScreenshot.width.toFloat() / referencePage.width.toFloat(),
             croppedScreenshot.height.toFloat() / referencePage.height.toFloat()
         )
-        val scaleFactors = listOf(1.0f, 0.95f, 1.05f, 0.90f, 1.10f, 0.85f, 1.15f, 0.75f, 1.25f, 0.5f, 0.35f)
-            .map { (baseRatio * it).coerceIn(0.15f, 1.5f) }
-            .distinct()
+        val scaleFactors = listOf(
+            1.0f, 0.96f, 1.04f, 0.92f, 1.08f, 0.88f, 1.12f, 0.80f, 1.20f,
+            0.70f, 0.60f, 0.50f, 0.43f, 0.35f, 0.28f
+        ).map { (baseRatio * it).coerceIn(0.15f, 1.5f) }.distinct()
 
         val shotW = croppedScreenshot.width
         val shotH = croppedScreenshot.height
         val shotPixels = IntArray(shotW * shotH)
         croppedScreenshot.getPixels(shotPixels, 0, shotW, 0, 0, shotW, shotH)
-
-        // Normalize screenshot luminance (zero-mean, unit variance) to handle WhatsApp contrast/brightness shifts
         val shotNorm = normalizeLuminance(shotPixels)
 
         for (scale in scaleFactors) {
@@ -181,26 +192,22 @@ internal object ForensicSpatialEngine {
                 scaledRef.getPixels(refPixels, 0, scaledRefW, 0, 0, scaledRefW, scaledRefH)
                 val refNorm = normalizeLuminance(refPixels)
 
-                // Find where the cropped screenshot sits inside the scaled reference page
                 val match = locateCropInReference(shotNorm, shotW, shotH, refNorm, scaledRefW, scaledRefH)
                     ?: continue
 
                 val (cropX, cropY) = match
-                // The tile size in this scaled space is TILE * scale
                 val effectiveTileSize = (TILE * scale).roundToInt()
-                if (effectiveTileSize < 64) continue
+                if (effectiveTileSize < 56) continue
 
-                // Calculate offset inside the original 256x256 tile grid
                 val origCropX = (cropX / scale).roundToInt()
                 val origCropY = (cropY / scale).roundToInt()
                 val tileOffsetX = ((TILE - (origCropX % TILE)) % TILE * scale).roundToInt()
                 val tileOffsetY = ((TILE - (origCropY % TILE)) % TILE * scale).roundToInt()
 
-                // Search a tight 12px window around the exact predicted tile coordinates
                 val result = searchNeighborhood(
                     shotPixels, shotW, shotH,
                     tileOffsetX, tileOffsetY,
-                    radius = 12,
+                    radius = 14,
                     tileSize = effectiveTileSize,
                     method = "مطابقة مرجعية مع ملف PDF"
                 )
@@ -245,32 +252,37 @@ internal object ForensicSpatialEngine {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
             val sign = if (coded[bitIndex]) 1 else -1
-            val pattern = macroPattern(bitIndex)
+            val quadSigns = quadrantPattern(bitIndex)
 
+            // Each 8x8 cell has four 4x4 homogeneous blocks: two (+amp) and two (-amp).
+            // Homogeneous 4x4 blocks survive heavy JPEG compression & screenshot downscaling,
+            // while balanced +/- pairs keep the visual appearance clean and unnoticeable.
             for (quadrant in 0..3) {
                 val patchX = left + cellX + (quadrant % 2) * PATCH
                 val patchY = top + cellY + (quadrant / 2) * PATCH
+                val qSign = sign * quadSigns[quadrant]
 
-                for (sample in 0 until PATCH * PATCH) {
-                    val x = patchX + sample % PATCH
-                    val y = patchY + sample / PATCH
-                    val old = bitmap.getPixel(x, y)
-                    val luma = luminance(old)
+                for (dy in 0 until PATCH) {
+                    for (dx in 0 until PATCH) {
+                        val x = patchX + dx
+                        val y = patchY + dy
+                        val old = bitmap.getPixel(x, y)
+                        val luma = luminance(old)
 
-                    // Perceptual masking: keep pure white backgrounds completely invisible (amp = 2)
-                    // while boosting signal inside text/gray/colored regions (amp = 6..9)
-                    val adaptiveAmp = when {
-                        luma >= 248 -> 2
-                        luma >= 220 -> 4
-                        luma <= 20 -> 3
-                        else -> 7
+                        // Strong enough to survive WhatsApp JPEG (amp=7 on white, 10 on midtones)
+                        // while remaining visually clean and free of artifacts.
+                        val adaptiveAmp = when {
+                            luma >= 245 -> 7
+                            luma <= 20 -> 7
+                            else -> 10
+                        }
+
+                        val delta = qSign * adaptiveAmp
+                        val red = (Color.red(old) + delta).coerceIn(0, 255)
+                        val green = (Color.green(old) + delta).coerceIn(0, 255)
+                        val blue = (Color.blue(old) + delta).coerceIn(0, 255)
+                        bitmap.setPixel(x, y, Color.argb(Color.alpha(old), red, green, blue))
                     }
-
-                    val delta = sign * pattern[sample] * adaptiveAmp
-                    val red = (Color.red(old) + delta).coerceIn(0, 255)
-                    val green = (Color.green(old) + delta).coerceIn(0, 255)
-                    val blue = (Color.blue(old) + delta).coerceIn(0, 255)
-                    bitmap.setPixel(x, y, Color.argb(Color.alpha(old), red, green, blue))
                 }
             }
         }
@@ -290,14 +302,8 @@ internal object ForensicSpatialEngine {
         while (bitIndex < GRID_COLUMNS * GRID_ROWS) {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
-            var cellCorr = 0.0
-            for (quadrant in 0..3) {
-                cellCorr += quadrantCorrelation(
-                    pixels, bitmapWidth, bitmapHeight, left, top, cellX, cellY, scale, quadrant, bitIndex
-                )
-            }
-            totalEnergy += abs(cellCorr)
-            bitIndex += 4
+            totalEnergy += abs(cellCorrelation(pixels, bitmapWidth, bitmapHeight, left, top, cellX, cellY, scale, bitIndex))
+            bitIndex += 3
         }
         return totalEnergy
     }
@@ -317,14 +323,8 @@ internal object ForensicSpatialEngine {
         for (bitIndex in received.indices) {
             val cellX = (bitIndex % GRID_COLUMNS) * CELL
             val cellY = (bitIndex / GRID_COLUMNS) * CELL
-            var sumCorrelation = 0.0
-            for (quadrant in 0..3) {
-                sumCorrelation += quadrantCorrelation(
-                    pixels, bitmapWidth, bitmapHeight, left, top, cellX, cellY,
-                    scale, quadrant, bitIndex
-                )
-            }
-            received[bitIndex] = sumCorrelation >= 0.0
+            val corr = cellCorrelation(pixels, bitmapWidth, bitmapHeight, left, top, cellX, cellY, scale, bitIndex)
+            received[bitIndex] = corr >= 0.0
         }
 
         val decoded = ForensicErrorCorrection.decode(received, 16) ?: return null
@@ -334,11 +334,12 @@ internal object ForensicSpatialEngine {
         if (!MessageDigest.isEqual(expectedExtension, envelope.copyOfRange(8, 16))) return null
         val id = ForensicRecipientIdCodec.decode(frame)?.recipientId ?: return null
         val confidence = 1.0 - decoded.weakBits.toDouble() / received.size
-        if (confidence < 0.55) return null
+        // Cryptographic SHA-256 + CRC-16 already eliminates false positives; allow lower confidence under heavy compression
+        if (confidence < 0.42) return null
         return ScanResult(id, confidence, decoded.correctedCopies, decoded.weakBits, method)
     }
 
-    private fun quadrantCorrelation(
+    private fun cellCorrelation(
         pixels: IntArray,
         bitmapWidth: Int,
         bitmapHeight: Int,
@@ -347,28 +348,42 @@ internal object ForensicSpatialEngine {
         cellX: Int,
         cellY: Int,
         scale: Float,
-        quadrant: Int,
         bitIndex: Int
     ): Double {
-        val values = DoubleArray(PATCH * PATCH)
-        val originX = cellX + (quadrant % 2) * PATCH
-        val originY = cellY + (quadrant / 2) * PATCH
-
-        for (sample in values.indices) {
-            val localX = originX + sample % PATCH
-            val localY = originY + sample / PATCH
-            val fx = left + localX * scale
-            val fy = top + localY * scale
-            values[sample] = bilinearLuminance(pixels, bitmapWidth, bitmapHeight, fx, fy)
+        val quadMeans = DoubleArray(4)
+        for (quadrant in 0..3) {
+            val originX = cellX + (quadrant % 2) * PATCH
+            val originY = cellY + (quadrant / 2) * PATCH
+            // Sample the interior center of each 4x4 block (offsets 1.0 and 2.0) to avoid boundary blurring
+            val l0 = bilinearLuminance(pixels, bitmapWidth, bitmapHeight, left + (originX + 1.0f) * scale, top + (originY + 1.0f) * scale)
+            val l1 = bilinearLuminance(pixels, bitmapWidth, bitmapHeight, left + (originX + 2.0f) * scale, top + (originY + 1.0f) * scale)
+            val l2 = bilinearLuminance(pixels, bitmapWidth, bitmapHeight, left + (originX + 1.0f) * scale, top + (originY + 2.0f) * scale)
+            val l3 = bilinearLuminance(pixels, bitmapWidth, bitmapHeight, left + (originX + 2.0f) * scale, top + (originY + 2.0f) * scale)
+            quadMeans[quadrant] = (l0 + l1 + l2 + l3) * 0.25
         }
 
-        val mean = values.average()
-        val signs = macroPattern(bitIndex)
-        var correlation = 0.0
-        for (index in values.indices) {
-            correlation += (values[index] - mean) * signs[index]
+        val cellMean = quadMeans.average()
+        val signs = quadrantPattern(bitIndex)
+        var corr = 0.0
+        for (q in 0..3) {
+            corr += (quadMeans[q] - cellMean) * signs[q]
         }
-        return correlation
+        return corr
+    }
+
+    /**
+     * Zero-mean 4-quadrant checkerboard/diagonal pattern for each 8x8 cell.
+     */
+    private fun quadrantPattern(bitIndex: Int): IntArray {
+        val state = (bitIndex * -1640531527 + 0x13579BDF) ushr 1
+        return when (state % 6) {
+            0 -> intArrayOf(1, -1, -1, 1)
+            1 -> intArrayOf(-1, 1, 1, -1)
+            2 -> intArrayOf(1, 1, -1, -1)
+            3 -> intArrayOf(-1, -1, 1, 1)
+            4 -> intArrayOf(1, -1, 1, -1)
+            else -> intArrayOf(-1, 1, -1, 1)
+        }
     }
 
     private fun bilinearLuminance(
@@ -393,18 +408,6 @@ internal object ForensicSpatialEngine {
         val top = l00 * (1f - dx) + l10 * dx
         val bottom = l01 * (1f - dx) + l11 * dx
         return (top * (1f - dy) + bottom * dy).toDouble()
-    }
-
-    private fun macroPattern(bitIndex: Int): IntArray {
-        val state = bitIndex * -1640531527 + 0x13579BDF
-        val s0 = if ((state and 1) == 0) 1 else -1
-        val s1 = -s0
-        return intArrayOf(
-            s0, s0, s1, s1,
-            s0, s0, s1, s1,
-            s1, s1, s0, s0,
-            s1, s1, s0, s0
-        )
     }
 
     private fun normalizeLuminance(pixels: IntArray): FloatArray {
