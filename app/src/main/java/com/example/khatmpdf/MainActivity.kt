@@ -840,6 +840,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (CroppedComparisonManager.handleActivityResult(this, requestCode, resultCode, data)) return
         if (resultCode != Activity.RESULT_OK || data == null) {
             if (requestCode == EXPORT_RECIPIENT_BACKUP) pendingRecipientBackup = null
             return
