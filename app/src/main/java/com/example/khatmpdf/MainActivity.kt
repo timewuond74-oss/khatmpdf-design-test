@@ -380,7 +380,9 @@ class MainActivity : Activity() {
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
-        root.addView(coloredSecondaryButton("فحص ملف مسرّب وتحديد المستلم", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
+        root.addView(coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
+            setOnClickListener { CroppedComparisonManager.showScreen(this) { showHome() } }
+        }, matchWrap())
             setOnClickListener { startUnifiedForensicScan() }
         }, matchWrap())
         root.addView(coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
