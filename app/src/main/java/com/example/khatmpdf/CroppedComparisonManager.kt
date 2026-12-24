@@ -40,12 +40,15 @@ internal object CroppedComparisonManager {
     private var shotLabel: TextView? = null
     private var statusLabel: TextView? = null
     private var runButton: Button? = null
+    private var progressDialog: AlertDialog? = null
 
     fun clearUiReferences() {
         refPdfLabel = null
         shotLabel = null
         statusLabel = null
         runButton = null
+        progressDialog?.dismiss()
+        progressDialog = null
     }
 
     fun handleActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?): Boolean {
@@ -74,9 +77,11 @@ internal object CroppedComparisonManager {
         }
     }
 
-    fun showScreen(activity: Activity, onBackHome: () -> Unit) {
-        refPdfUri = null
-        shotUri = null
+    fun showScreen(activity: Activity, reset: Boolean = true, onBackHome: () -> Unit) {
+        if (reset) {
+            refPdfUri = null
+            shotUri = null
+        }
 
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
@@ -158,6 +163,7 @@ internal object CroppedComparisonManager {
             }
         }, matchWrap())
         refPdfLabel = label("ملف PDF المرجعي: لم يتم الاختيار (سيتم الفحص المباشر)")
+        refPdfUri?.let { refPdfLabel?.text = "ملف PDF المرجعي: ${queryName(activity, it) ?: "protected.pdf"}" }
         content.addView(refPdfLabel)
 
         content.addView(title("2. اللقطة المقصوصة (واتساب / فيسبوك / سيجنال)"))
@@ -173,6 +179,7 @@ internal object CroppedComparisonManager {
             }
         }, matchWrap())
         shotLabel = label("اللقطة المقصوصة: لم يتم اختيار صورة")
+        shotUri?.let { shotLabel?.text = "اللقطة المقصوصة: ${queryName(activity, it) ?: "screenshot.jpg"}" }
         content.addView(shotLabel)
 
         statusLabel = label("")
@@ -230,6 +237,7 @@ internal object CroppedComparisonManager {
             .setCancelable(false)
             .create()
         dialog.show()
+        progressDialog = dialog
 
         fun updateProgress(percent: Int, msg: String) {
             activity.runOnUiThread {
@@ -296,6 +304,13 @@ internal object CroppedComparisonManager {
                         .setMessage((scanResult.reason ?: "") + identity + diag + "\nالمدة: ${scanResult.elapsedMillis} ms" + tip)
                         .setPositiveButton("حسناً", null)
                         .show()
+                }
+            } catch (error: OutOfMemoryError) {
+                activity.runOnUiThread {
+                    if (!isAlive(activity)) return@runOnUiThread
+                    if (dialog.isShowing) dialog.dismiss()
+                    runButton?.isEnabled = true
+                    statusLabel?.text = "الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى."
                 }
             } catch (error: Exception) {
                 activity.runOnUiThread {

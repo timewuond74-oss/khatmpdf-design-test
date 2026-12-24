@@ -47,6 +47,8 @@ internal class ForensicBitmapProductionEngine {
             )
         } catch (cancelled: ForensicOperationCancelledException) {
             ForensicScanResult(status = ForensicScanStatus.CANCELLED, reason = "أُلغيت العملية", progressPercent = 100, elapsedMillis = (System.nanoTime() - started) / 1_000_000L)
+        } catch (error: OutOfMemoryError) {
+            ForensicScanResult(status = ForensicScanStatus.ERROR, reason = "الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى.", progressPercent = 100, elapsedMillis = (System.nanoTime() - started) / 1_000_000L)
         } catch (error: Exception) {
             ForensicScanResult(status = ForensicScanStatus.ERROR, reason = error.localizedMessage ?: "تعذر فحص الصورة", progressPercent = 100, elapsedMillis = (System.nanoTime() - started) / 1_000_000L)
         }
@@ -55,18 +57,22 @@ internal class ForensicBitmapProductionEngine {
     fun recoverScreenshot(
         screenshot: Bitmap,
         cancellation: ForensicCancellationToken,
-        referencePage: Bitmap? = null,
-        onProgress: (ForensicProgress) -> Unit = {}
+        onProgress: (ForensicProgress) -> Unit = {},
+        referencePage: Bitmap? = null
     ): ForensicScanResult {
+        val started = System.nanoTime()
+        return try {
             onProgress(ForensicProgress(ForensicScanStage.PREPARING_INPUT, 5, detail = "تهيئة لقطة الشاشة"))
             cancellation.throwIfCancelled()
             val raster = screenshot.toForensicRaster()
 
             var synchronized: ForensicDctSynchronizationResult? = null
+            var usedReference = false
             if (referencePage != null) {
                 onProgress(ForensicProgress(ForensicScanStage.GEOMETRIC_SYNCHRONIZATION, 25, detail = "مطابقة اللقطة مع الصفحة المرجعية وتحديد موقع القص"))
                 val refRaster = referencePage.toForensicRaster()
                 synchronized = ForensicDctGeometrySynchronizer.synchronizeWithReference(raster, refRaster, cancellation)
+                usedReference = synchronized != null
             }
 
             if (synchronized == null) {
@@ -77,7 +83,7 @@ internal class ForensicBitmapProductionEngine {
             val elapsed = (System.nanoTime() - started) / 1_000_000L
             if (synchronized != null) {
                 onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "تم التحقق من المعرف"))
-                val modeText = if (referencePage != null) "المطابقة المرجعية" else "المزامنة متعددة المقاييس"
+                val modeText = if (usedReference) "المطابقة المرجعية" else "المزامنة متعددة المقاييس"
                 ForensicScanResult(
                     status = ForensicScanStatus.MATCH, recipientId = synchronized.verifiedRecipient.recipientId,
                     reason = "تم العثور على المعرف بنجاح عبر $modeText.",
@@ -100,6 +106,8 @@ internal class ForensicBitmapProductionEngine {
             }
         } catch (cancelled: ForensicOperationCancelledException) {
             ForensicScanResult(status = ForensicScanStatus.CANCELLED, reason = "أُلغيت العملية", progressPercent = 100, elapsedMillis = (System.nanoTime() - started) / 1_000_000L)
+        } catch (error: OutOfMemoryError) {
+            ForensicScanResult(status = ForensicScanStatus.ERROR, reason = "الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى.", progressPercent = 100, elapsedMillis = (System.nanoTime() - started) / 1_000_000L)
         } catch (error: Exception) {
             ForensicScanResult(status = ForensicScanStatus.ERROR, reason = error.localizedMessage ?: "تعذر فحص لقطة الشاشة", progressPercent = 100, elapsedMillis = (System.nanoTime() - started) / 1_000_000L)
         }

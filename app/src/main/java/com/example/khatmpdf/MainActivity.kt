@@ -84,6 +84,7 @@ class MainActivity : Activity() {
         private const val PICK_SCAN_PDF = 111
         private const val PICK_SCAN_ANY = 112
         private const val STATE_SCREEN = "state_screen"
+        private const val STATE_PENDING_BACKUP = "state_pending_backup"
         private const val STATE_INPUT_URI = "state_input_uri"
         private const val STATE_OUTPUT_URI = "state_output_uri"
         private const val STATE_PROTECTED_IMAGE_URI = "state_protected_image_uri"
@@ -98,6 +99,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         licenseStore = LicenseStore(this)
+        pendingRecipientBackup = savedInstanceState?.getByteArray(STATE_PENDING_BACKUP)
         if (licenseStore.status().active) {
             if (savedInstanceState == null) showHome() else restoreScreenState(savedInstanceState)
         } else {
@@ -140,7 +142,7 @@ private fun isActivityAlive(): Boolean {
             "recipients" -> showRecipientRegistryScreen()
             "cropped_comparison" -> {
                 currentScreen = "cropped_comparison"
-                CroppedComparisonManager.showScreen(this) { showHome() }
+                CroppedComparisonManager.showScreen(this, reset = false) { showHome() }
             }
             else -> showHome()
         }
@@ -156,6 +158,7 @@ private fun isActivityAlive(): Boolean {
         outState.putString(STATE_SELECTED_NAME, selectedName)
         outState.putString(STATE_SELECTED_IMAGE_NAME, selectedImageName)
         if (::watermarkText.isInitialized) outState.putString(STATE_RECIPIENT_TEXT, watermarkText.text?.toString().orEmpty())
+        pendingRecipientBackup?.takeIf { it.size <= 200_000 }?.let { outState.putByteArray(STATE_PENDING_BACKUP, it) }
         super.onSaveInstanceState(outState)
     }
 
@@ -381,11 +384,9 @@ private fun isActivityAlive(): Boolean {
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
-        root.addView(coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
-            setOnClickListener { CroppedComparisonManager.showScreen(this@MainActivity) { showHome() } }
-        }, matchWrap())
         root.addView(coloredSecondaryButton("استخراج العلامة بالمقارنة (لقطة مقصوصة)", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
             setOnClickListener {
+                if (!ensureLicense()) return@setOnClickListener
                 currentScreen = "cropped_comparison"
                 CroppedComparisonManager.showScreen(this@MainActivity) { showHome() }
             }
@@ -474,12 +475,12 @@ private fun isActivityAlive(): Boolean {
                             ?: throw IllegalStateException("تعذر قراءة ملف النسخة الاحتياطية")
                         val plain = RecipientBackupCrypto.decrypt(bytes, pass.toCharArray())
                         val count = ForensicRecipientRegistry(this).restoreBackupJson(String(plain, Charsets.UTF_8))
-                        runOnUiThread {
+                        postToUi {
                             showRecipientRegistryScreen()
                             toast("تمت استعادة $count مستلماً مع الحفاظ على المعرفات")
                         }
                     } catch (error: Exception) {
-                        runOnUiThread {
+                        postToUi {
                             AlertDialog.Builder(this).setTitle("تعذرت الاستعادة")
                                 .setMessage(error.localizedMessage ?: "ملف النسخة غير صالح")
                                 .setPositiveButton("حسناً", null).show()
@@ -873,6 +874,7 @@ private fun isActivityAlive(): Boolean {
                 }
             }
             PICK_IMAGES -> data.data?.let { uri ->
+                if (currentScreen != "images" || !::selectedImageNameLabel.isInitialized) return@let
                 selectedImageUris.clear()
                 selectedImageUris.add(uri)
                 try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
@@ -881,6 +883,7 @@ private fun isActivityAlive(): Boolean {
                 refreshImagePreview()
             }
             PICK_PDF -> data.data?.let { uri ->
+                if (currentScreen != "pdf" || !::selectedNameLabel.isInitialized) return@let
                 inputUri = uri
                 try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
                 selectedName = queryDisplayName(uri) ?: "document.pdf"
@@ -933,7 +936,7 @@ private fun isActivityAlive(): Boolean {
                     }
                 }
                 val recipient = result.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
-                runOnUiThread {
+                postToUi {
                     endProcessing()
                     val title = when (result.status) {
                         ForensicScanStatus.MATCH -> "تم العثور على بصمة موثقة"
@@ -950,8 +953,10 @@ private fun isActivityAlive(): Boolean {
                         .setMessage((result.reason ?: "لا توجد تفاصيل إضافية") + identity + evidence + "\nالمدة: ${result.elapsedMillis} ms")
                         .setPositiveButton("حسناً", null).show()
                 }
+            } catch (error: OutOfMemoryError) {
+                postToUi { showOutOfMemory("تعذر فحص الصورة") }
             } catch (error: Exception) {
-                runOnUiThread {
+                postToUi {
                     endProcessing()
                     AlertDialog.Builder(this).setTitle("تعذر فحص الصورة")
                         .setMessage(error.localizedMessage ?: "حدث خطأ غير معروف")
@@ -1030,19 +1035,25 @@ private fun isActivityAlive(): Boolean {
                 }
                 val base = selectedImageName.substringBeforeLast('.', selectedImageName).ifBlank { "protected_image" }
                 val outputDir = File(cacheDir, "forensic-protected").apply { mkdirs() }
-                val outputFile = File(outputDir, base + "_protected" + extension)
+                // الاحتفاظ بالاسم الأصلي؛ يتغير الامتداد فقط إذا اختلفت صيغة الناتج (مثل HEIC إلى JPEG)
+                val originalName = selectedImageName.replace("/", "_")
+                val originalExtension = "." + originalName.substringAfterLast('.', "").lowercase()
+                val sameFormat = originalExtension == extension || (extension == ".jpg" && originalExtension == ".jpeg")
+                val outputFile = File(outputDir, if (sameFormat) originalName else base + extension)
                 FileOutputStream(outputFile).use { stream ->
                     if (!marked!!.compress(format, 96, stream)) throw IllegalStateException("تعذر حفظ الصورة الناتجة")
                 }
                 val output = FileProvider.getUriForFile(this, "$packageName.fileprovider", outputFile)
                 protectedImageUri = output
-                runOnUiThread {
+                postToUi {
                     endProcessing()
                     toast("اكتمل الزرع التجريبي للمعرف ${recipient.id}")
                     shareImage(output)
                 }
+            } catch (error: OutOfMemoryError) {
+                postToUi { showOutOfMemory("فشل زرع البصمة") }
             } catch (error: Exception) {
-                runOnUiThread {
+                postToUi {
                     endProcessing()
                     AlertDialog.Builder(this).setTitle("فشل زرع البصمة")
                         .setMessage(error.localizedMessage ?: "تعذر إنشاء الصورة المحمية")
@@ -1056,7 +1067,7 @@ private fun isActivityAlive(): Boolean {
     }
 
     private fun shareImage(uri: Uri) {
-        val name = selectedImageName
+        val name = queryDisplayName(uri) ?: selectedImageName
         val mimeType = contentResolver.getType(uri)
             ?.takeIf { it.startsWith("image/") }
             ?: selectedImageUris.firstOrNull()?.let { contentResolver.getType(it) }?.takeIf { it.startsWith("image/") }
@@ -1123,8 +1134,9 @@ private fun isActivityAlive(): Boolean {
         }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val boundsStream = contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("تعذر فتح ملف الصورة")
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw IllegalStateException("الملف المختار ليس صورة صالحة")
         }
@@ -1165,7 +1177,8 @@ private fun isActivityAlive(): Boolean {
                 val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }
                     .replace("/", "_").replace("\\", "_")
                 val outputDir = File(cacheDir, "forensic-protected-pdf").apply { mkdirs() }
-                val outputFile = File(outputDir, base + "_protected.pdf")
+                val originalName = selectedName.replace("/", "_")
+                val outputFile = File(outputDir, if (originalName.endsWith(".pdf", true)) originalName else "$base.pdf")
                 val pageCount = descriptor.use { pfd ->
                     ForensicPdfProductionEngine(forensicBitmapEngine).protectPdf(
                         pfd, outputFile, recipient.id, ForensicCancellationToken()
@@ -1173,13 +1186,15 @@ private fun isActivityAlive(): Boolean {
                 }
                 val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outputFile)
                 outputUri = uri
-                runOnUiThread {
+                postToUi {
                     endProcessing()
                     toast("اكتملت معالجة $pageCount صفحة. الملف الناتج PDF مصوّر.")
                     shareOutput()
                 }
+            } catch (error: OutOfMemoryError) {
+                postToUi { showOutOfMemory("فشل حماية ملف PDF") }
             } catch (error: Exception) {
-                runOnUiThread {
+                postToUi {
                     endProcessing()
                     AlertDialog.Builder(this).setTitle("فشل حماية ملف PDF")
                         .setMessage(error.localizedMessage ?: "تعذر إنشاء الملف المحمي")
@@ -1202,7 +1217,7 @@ private fun isActivityAlive(): Boolean {
                     }
                 }
                 val recipient = summary.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
-                runOnUiThread {
+                postToUi {
                     endProcessing()
                     val title = if (summary.recipientId != null) "تم العثور على بصمة في PDF" else "لم يتم العثور على تطابق"
                     val identity = summary.recipientId?.let { "\nالمعرف: $it\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}" } ?: ""
@@ -1210,8 +1225,10 @@ private fun isActivityAlive(): Boolean {
                         .setMessage("الصفحات المفحوصة: ${summary.pagesScanned}\n" + summary.reason + identity + (summary.diagnostic?.let { "\nالتفاصيل: $it" } ?: ""))
                         .setPositiveButton("حسناً", null).show()
                 }
+            } catch (error: OutOfMemoryError) {
+                postToUi { showOutOfMemory("تعذر فحص PDF") }
             } catch (error: Exception) {
-                runOnUiThread {
+                postToUi {
                     endProcessing()
                     AlertDialog.Builder(this).setTitle("تعذر فحص PDF")
                         .setMessage(error.localizedMessage ?: "حدث خطأ غير معروف")
@@ -1226,20 +1243,21 @@ private fun isActivityAlive(): Boolean {
             toast("أنشئ النسخة أولاً")
             return
         }
+        val outputName = queryDisplayName(uri) ?: selectedName
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = ClipData.newUri(contentResolver, selectedName, uri)
+            clipData = ClipData.newUri(contentResolver, outputName, uri)
         }
         val saveIntent = Intent(this, SaveToPhoneActivity::class.java).apply {
             action = SaveToPhoneActivity.ACTION_SAVE
             putParcelableArrayListExtra(SaveToPhoneActivity.EXTRA_URIS, arrayListOf(uri))
-            putStringArrayListExtra(SaveToPhoneActivity.EXTRA_NAMES, arrayListOf(selectedName))
+            putStringArrayListExtra(SaveToPhoneActivity.EXTRA_NAMES, arrayListOf(outputName))
             putExtra(SaveToPhoneActivity.EXTRA_MIME, "application/pdf")
             putExtra(SaveToPhoneActivity.EXTRA_SUBFOLDER, "المستندات")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = ClipData.newUri(contentResolver, selectedName, uri)
+            clipData = ClipData.newUri(contentResolver, outputName, uri)
         }
         startActivity(Intent.createChooser(sendIntent, "مشاركة ملف PDF").apply {
             putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(saveIntent))
@@ -1263,6 +1281,17 @@ private fun isActivityAlive(): Boolean {
         }
     }
 
+    private fun postToUi(block: () -> Unit) {
+        runOnUiThread { if (isActivityAlive()) block() }
+    }
+
+    private fun showOutOfMemory(title: String) {
+        endProcessing()
+        AlertDialog.Builder(this).setTitle(title)
+            .setMessage("الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى.")
+            .setPositiveButton("حسناً", null).show()
+    }
+
     private fun toast(message: String) {
         if (isActivityAlive()) {
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -1271,7 +1300,7 @@ private fun isActivityAlive(): Boolean {
 
     @Deprecated("Deprecated in Android API; retained for broad device compatibility")
     override fun onBackPressed() {
-        if (currentScreen != "home") {
+        if (currentScreen != "home" && !(currentScreen == "license" && !licenseStore.status().active)) {
             showHome()
         } else {
             @Suppress("DEPRECATION")
