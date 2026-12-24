@@ -1,0 +1,347 @@
+package com.example.khatmpdf
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.exifinterface.media.ExifInterface
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Standalone UI & execution helper for comparing a cropped screenshot against
+ * a protected reference PDF in the `fix-spatial-engine-review` branch.
+ */
+internal object CroppedComparisonManager {
+    const val REQ_PICK_REF_PDF = 113
+    const val REQ_PICK_CROPPED_SHOT = 114
+
+    private val worker = Executors.newSingleThreadExecutor()
+    private var refPdfUri: Uri? = null
+    private var shotUri: Uri? = null
+    private var refPdfLabel: TextView? = null
+    private var shotLabel: TextView? = null
+    private var statusLabel: TextView? = null
+    private var runButton: Button? = null
+
+    fun handleActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (resultCode != Activity.RESULT_OK || data?.data == null) return false
+        val uri = data.data!!
+        return when (requestCode) {
+            REQ_PICK_REF_PDF -> {
+                refPdfUri = uri
+                try {
+                    activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {}
+                val name = queryName(activity, uri) ?: "protected.pdf"
+                refPdfLabel?.text = "ملف PDF المرجعي: $name"
+                true
+            }
+            REQ_PICK_CROPPED_SHOT -> {
+                shotUri = uri
+                try {
+                    activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {}
+                val name = queryName(activity, uri) ?: "screenshot.jpg"
+                shotLabel?.text = "اللقطة المقصوصة: $name"
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun showScreen(activity: Activity, onBackHome: () -> Unit) {
+        refPdfUri = null
+        shotUri = null
+
+        val density = activity.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        fun matchWrap() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+
+        fun title(text: String) = TextView(activity).apply {
+            this.text = text
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(27, 42, 72))
+            setPadding(dp(2), dp(10), dp(2), dp(6))
+        }
+
+        fun label(text: String) = TextView(activity).apply {
+            this.text = text
+            textSize = 13f
+            setTextColor(Color.rgb(37, 99, 235))
+            setPadding(dp(3), dp(4), dp(3), dp(8))
+        }
+
+        fun primaryBtn(text: String) = Button(activity).apply {
+            this.text = text
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(76, 142, 255), Color.rgb(25, 83, 205))
+            ).apply {
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.rgb(22, 73, 180))
+            }
+            elevation = dp(5).toFloat()
+            minHeight = dp(50)
+        }
+
+        fun secondaryBtn(text: String) = Button(activity).apply {
+            this.text = text
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = false
+            setTextColor(Color.rgb(27, 42, 72))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(250, 252, 255), Color.rgb(211, 224, 243))
+            ).apply {
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(185, 201, 224))
+            }
+            elevation = dp(3).toFloat()
+            minHeight = dp(48)
+        }
+
+        val scroll = ScrollView(activity).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.rgb(245, 247, 251))
+        }
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18), dp(24), dp(18), dp(24))
+        }
+        scroll.addView(content)
+
+        content.addView(title("استخراج العلامة من لقطة شاشة مقصوصة"))
+        content.addView(label("ارفع اللقطة المقصوصة، وأرفق ملف PDF المحمي الأصلي لمقارنة اللقطة به وتحديد موقع القص والمقياس بدقة."))
+
+        content.addView(title("1. ملف PDF الأصلي المحمي (للمقارنة المرجعية)"))
+        content.addView(secondaryBtn("اختيار ملف PDF المحمي").apply {
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/pdf"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(intent, REQ_PICK_REF_PDF)
+            }
+        }, matchWrap())
+        refPdfLabel = label("ملف PDF المرجعي: لم يتم الاختيار (سيتم الفحص المباشر)")
+        content.addView(refPdfLabel)
+
+        content.addView(title("2. اللقطة المقصوصة (واتساب / فيسبوك / سيجنال)"))
+        content.addView(secondaryBtn("اختيار صورة اللقطة المقصوصة").apply {
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(intent, REQ_PICK_CROPPED_SHOT)
+            }
+        }, matchWrap())
+        shotLabel = label("اللقطة المقصوصة: لم يتم اختيار صورة")
+        content.addView(shotLabel)
+
+        statusLabel = label("")
+        content.addView(statusLabel)
+
+        runButton = primaryBtn("إجراء المقارنة والفحص").apply {
+            setOnClickListener { executeComparison(activity) }
+        }
+        content.addView(runButton, matchWrap())
+
+        content.addView(secondaryBtn("العودة إلى الرئيسية").apply {
+            setOnClickListener { onBackHome() }
+        }, matchWrap())
+
+        activity.setContentView(scroll)
+    }
+
+    private fun executeComparison(activity: Activity) {
+        val currentShotUri = shotUri ?: run {
+            Toast.makeText(activity, "يرجى اختيار صورة اللقطة المقصوصة أولاً", Toast.LENGTH_LONG).show()
+            return
+        }
+        val currentRefUri = refPdfUri
+        runButton?.isEnabled = false
+        statusLabel?.text = "جارٍ التحليل ومطابقة المقياس واستخراج البصمة..."
+
+        val density = activity.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val progressLabel = TextView(activity).apply {
+            text = "جارٍ تهيئة اللقطة المقصوصة..."
+            textSize = 14f
+            setTextColor(Color.rgb(35, 48, 72))
+            setPadding(dp(4), dp(4), dp(4), dp(12))
+        }
+        val progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 5
+        }
+        val body = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            addView(progressLabel, LinearLayout.LayoutParams(-1, -2))
+            addView(progressBar, LinearLayout.LayoutParams(-1, -2))
+        }
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("فحص والمقارنة الجنائية")
+            .setView(body)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+
+        fun updateProgress(percent: Int, msg: String) {
+            activity.runOnUiThread {
+                progressBar.progress = percent.coerceIn(0, 100)
+                progressLabel.text = msg
+            }
+        }
+
+        worker.execute {
+            var shotBitmap: Bitmap? = null
+            try {
+                shotBitmap = decodeBitmap(activity, currentShotUri, 3600)
+                    ?: throw IllegalStateException("تعذر فك ترميز صورة اللقطة المقصوصة")
+
+                val bitmapEngine = ForensicBitmapProductionEngine()
+                val token = ForensicCancellationToken()
+
+                val scanResult: ForensicScanResult = if (currentRefUri != null) {
+                    val pfd = activity.contentResolver.openFileDescriptor(currentRefUri, "r")
+                        ?: throw IllegalStateException("تعذر فتح ملف PDF المرجعي")
+                    pfd.use { descriptor ->
+                        ForensicPdfProductionEngine(bitmapEngine).recoverScreenshotAgainstPdf(
+                            screenshot = shotBitmap!!,
+                            referencePdf = descriptor,
+                            cancellation = token,
+                            onProgress = { p -> updateProgress(p.percent, p.detail ?: p.stage.name) }
+                        )
+                    }
+                } else {
+                    bitmapEngine.recoverScreenshot(
+                        screenshot = shotBitmap!!,
+                        cancellation = token,
+                        onProgress = { p -> updateProgress(p.percent, p.detail ?: p.stage.name) }
+                    )
+                }
+
+                val recipient = scanResult.recipientId?.let { ForensicRecipientRegistry(activity).findById(it) }
+
+                activity.runOnUiThread {
+                    dialog.dismiss()
+                    runButton?.isEnabled = true
+                    statusLabel?.text = if (scanResult.status == ForensicScanStatus.MATCH) "تم العثور على البصمة" else "انتهى الفحص"
+
+                    val title = when (scanResult.status) {
+                        ForensicScanStatus.MATCH -> "تم العثور على بصمة موثقة"
+                        ForensicScanStatus.NO_MATCH -> "لم يتم العثور على تطابق"
+                        ForensicScanStatus.INSUFFICIENT_EVIDENCE -> "الأدلة غير كافية"
+                        ForensicScanStatus.CANCELLED -> "أُلغيت العملية"
+                        ForensicScanStatus.ERROR -> "تعذر إكمال الفحص"
+                    }
+                    val identity = if (scanResult.status == ForensicScanStatus.MATCH) {
+                        "\n\nالمعرف: ${scanResult.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
+                    } else ""
+                    val diag = scanResult.evidence?.diagnostic?.let { "\nالتفاصيل: $it" } ?: ""
+                    val tip = if (scanResult.status != ForensicScanStatus.MATCH && currentRefUri == null) {
+                        "\n\nنصيحة: أرفق ملف PDF المحمي الأصلي في الحقل الأول لتمكين المطابقة المرجعية للقطات المقصوصة."
+                    } else ""
+
+                    AlertDialog.Builder(activity)
+                        .setTitle(title)
+                        .setMessage((scanResult.reason ?: "") + identity + diag + "\nالمدة: ${scanResult.elapsedMillis} ms" + tip)
+                        .setPositiveButton("حسناً", null)
+                        .show()
+                }
+            } catch (error: Exception) {
+                activity.runOnUiThread {
+                    dialog.dismiss()
+                    runButton?.isEnabled = true
+                    statusLabel?.text = "حدث خطأ أثناء الفحص"
+                    AlertDialog.Builder(activity)
+                        .setTitle("تعذر إكمال المقارنة")
+                        .setMessage(error.localizedMessage ?: "حدث خطأ غير معروف")
+                        .setPositiveButton("حسناً", null)
+                        .show()
+                }
+            } finally {
+                shotBitmap?.recycle()
+            }
+        }
+    }
+
+    private fun decodeBitmap(activity: Activity, uri: Uri, maxDimension: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val source = ImageDecoder.createSource(activity.contentResolver, uri)
+            return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = true
+                val longest = max(info.size.width, info.size.height).coerceAtLeast(1)
+                val factor = min(1f, maxDimension.toFloat() / longest.toFloat())
+                if (factor < 1f) {
+                    decoder.setTargetSize(
+                        max(1, (info.size.width * factor).toInt()),
+                        max(1, (info.size.height * factor).toInt())
+                    )
+                }
+            }
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxDimension) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = true
+        }
+        val decoded = activity.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: return null
+
+        val rotation = try {
+            activity.contentResolver.openInputStream(uri)?.use { ExifInterface(it).rotationDegrees } ?: 0
+        } catch (_: Exception) { 0 }
+        if (rotation == 0) return decoded
+        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+        val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        if (oriented !== decoded) decoded.recycle()
+        return oriented
+    }
+
+    private fun queryName(activity: Activity, uri: Uri): String? {
+        return try {
+            activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+            }
+        } catch (_: Exception) { null }
+    }
+}

@@ -11,9 +11,8 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Raster PDF adapter for the app's current DCT carrier.
- * Every source page is rendered, marked, and written back as a page-sized image.
- * The resulting PDF keeps page dimensions but not selectable text/vector objects.
+ * Raster PDF adapter for the app's DCT carrier, supporting both full-document
+ * inspection and reference-assisted recovery of cropped screenshots.
  */
 internal class ForensicPdfProductionEngine(
     private val bitmapEngine: ForensicBitmapProductionEngine
@@ -122,6 +121,64 @@ internal class ForensicPdfProductionEngine(
                 matches.size > 1 -> PdfScanSummary(pagesScanned, null, "عُثر على أكثر من معرف داخل المستند؛ لم يتم اختيار مستلم واحد.", matches.joinToString("، "))
                 else -> PdfScanSummary(pagesScanned, null, "لم تنتج أي صفحة حمولة تجتاز التحقق FEC وCRC.", diagnostics.take(3).joinToString("؛ ").ifBlank { "لم يظهر دليل صالح في الصفحات المفحوصة" })
             }
+        } finally {
+            renderer.close()
+        }
+    }
+
+    /**
+     * Compares a cropped screenshot against every page of the reference protected PDF
+     * to align scale & crop coordinates and recover the embedded recipient ID.
+     */
+    fun recoverScreenshotAgainstPdf(
+        screenshot: Bitmap,
+        referencePdf: ParcelFileDescriptor,
+        cancellation: ForensicCancellationToken,
+        onProgress: (ForensicProgress) -> Unit = {}
+    ): ForensicScanResult {
+        val renderer = PdfRenderer(referencePdf)
+        try {
+            require(renderer.pageCount > 0) { "ملف PDF المرجعي لا يحتوي على صفحات" }
+            var lastFailure: ForensicScanResult? = null
+            for (index in 0 until renderer.pageCount) {
+                cancellation.throwIfCancelled()
+                val page = renderer.openPage(index)
+                var pageBitmap: Bitmap? = null
+                try {
+                    val scale = renderScale(page.width, page.height)
+                    pageBitmap = Bitmap.createBitmap(
+                        (page.width * scale).toInt().coerceAtLeast(8),
+                        (page.height * scale).toInt().coerceAtLeast(8),
+                        Bitmap.Config.ARGB_8888
+                    )
+                    pageBitmap!!.eraseColor(android.graphics.Color.WHITE)
+                    page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                    val result = bitmapEngine.recoverScreenshot(
+                        screenshot = screenshot,
+                        cancellation = cancellation,
+                        onProgress = { p ->
+                            val percent = ((index + p.percent / 100.0) * 100 / renderer.pageCount).toInt().coerceIn(0, 99)
+                            onProgress(ForensicProgress(p.stage, percent, detail = "مقارنة بالصفحة ${index + 1}/${renderer.pageCount}: ${p.detail ?: ""}"))
+                        },
+                        referencePage = pageBitmap
+                    )
+                    if (result.status == ForensicScanStatus.MATCH) {
+                        onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "تم التطابق مع الصفحة ${index + 1}"))
+                        return result
+                    }
+                    lastFailure = result
+                } finally {
+                    pageBitmap?.recycle()
+                    page.close()
+                }
+            }
+            onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "اكتملت مقارنة جميع الصفحات"))
+            return lastFailure ?: ForensicScanResult(
+                status = ForensicScanStatus.INSUFFICIENT_EVIDENCE,
+                reason = "لم يتم العثور على تطابق في أي صفحة من صفحات PDF المرجعي.",
+                progressPercent = 100
+            )
         } finally {
             renderer.close()
         }

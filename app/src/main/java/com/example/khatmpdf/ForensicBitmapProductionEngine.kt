@@ -3,12 +3,11 @@ package com.example.khatmpdf
 import android.graphics.Bitmap
 
 /**
- * First app-runtime adapter for the current DCT carrier.
- * Experimental: strength and crop/scale recovery are not calibrated on
- * handset captures or representative unmarked controls.
+ * App-runtime adapter for the DCT carrier with multi-scale screenshot recovery
+ * and reference-assisted crop comparison.
  */
 internal class ForensicBitmapProductionEngine {
-    companion object { private const val EMBEDDING_STRENGTH = 18.0 }
+    companion object { private const val EMBEDDING_STRENGTH = 24.0 }
 
     fun embedImage(source: Bitmap, recipientId: String, cancellation: ForensicCancellationToken, onProgress: (ForensicProgress) -> Unit = {}): Bitmap {
         onProgress(ForensicProgress(ForensicScanStage.PREPARING_INPUT, 5, detail = "تهيئة الصورة"))
@@ -42,7 +41,7 @@ internal class ForensicBitmapProductionEngine {
                 evidence = ForensicEvidenceSummary(candidateRegionCount = extracted.blocksUsed, usableRegionCount = extracted.blocksUsed, crcVerified = true, diagnostic = "Spread Spectrum؛ ${extracted.blocksUsed} كتلة")
             ) else ForensicScanResult(
                 status = ForensicScanStatus.NO_MATCH,
-                reason = "لم ينتج فحص Spread Spectrum حمولة تجتاز FEC وCRC. الزرع الحالي يستخدم Spread Spectrum فقط.",
+                reason = "لم ينتج فحص Spread Spectrum حمولة تجتاز FEC وCRC.",
                 progressPercent = 100, elapsedMillis = elapsed, finalStage = ForensicScanStage.FINALIZING,
                 evidence = ForensicEvidenceSummary(candidateRegionCount = extracted.blocksUsed, usableRegionCount = extracted.blocksUsed, crcVerified = false, diagnostic = "لا يوجد تطابق موثق")
             )
@@ -53,36 +52,52 @@ internal class ForensicBitmapProductionEngine {
         }
     }
 
-    fun recoverScreenshot(screenshot: Bitmap, cancellation: ForensicCancellationToken, onProgress: (ForensicProgress) -> Unit = {}): ForensicScanResult {
+    fun recoverScreenshot(
+        screenshot: Bitmap,
+        cancellation: ForensicCancellationToken,
+        onProgress: (ForensicProgress) -> Unit = {},
+        referencePage: Bitmap? = null
+    ): ForensicScanResult {
         val started = System.nanoTime()
         return try {
             onProgress(ForensicProgress(ForensicScanStage.PREPARING_INPUT, 5, detail = "تهيئة لقطة الشاشة"))
             cancellation.throwIfCancelled()
             val raster = screenshot.toForensicRaster()
-            onProgress(ForensicProgress(ForensicScanStage.GEOMETRIC_SYNCHRONIZATION, 15, detail = "البحث عن طور شبكة DCT"))
-            val rowStride = (raster.width / 8).coerceIn(1, 447)
-            val synchronized = ForensicDctGeometrySynchronizer.synchronizeSpreadSpectrum(
-                image = raster, rowStrideCandidates = intArrayOf(rowStride),
-                sequenceOffsetCandidates = intArrayOf(0),
-                phaseCandidatesX = IntArray(8) { it }, phaseCandidatesY = IntArray(8) { it },
-                maxHypotheses = 64, cancellation = cancellation
-            )
+
+            var synchronized: ForensicDctSynchronizationResult? = null
+            if (referencePage != null) {
+                onProgress(ForensicProgress(ForensicScanStage.GEOMETRIC_SYNCHRONIZATION, 25, detail = "مطابقة اللقطة مع الصفحة المرجعية وتحديد موقع القص"))
+                val refRaster = referencePage.toForensicRaster()
+                synchronized = ForensicDctGeometrySynchronizer.synchronizeWithReference(raster, refRaster, cancellation)
+            }
+
+            if (synchronized == null) {
+                onProgress(ForensicProgress(ForensicScanStage.GEOMETRIC_SYNCHRONIZATION, 55, detail = "البحث الهرمي متعدد المقاييس عن شبكة DCT"))
+                synchronized = ForensicDctGeometrySynchronizer.synchronizeBlindMultiScale(raster, cancellation)
+            }
+
             val elapsed = (System.nanoTime() - started) / 1_000_000L
             if (synchronized != null) {
                 onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "تم التحقق من المعرف"))
+                val modeText = if (referencePage != null) "المطابقة المرجعية" else "المزامنة متعددة المقاييس"
                 ForensicScanResult(
                     status = ForensicScanStatus.MATCH, recipientId = synchronized.verifiedRecipient.recipientId,
-                    reason = "تم العثور على المعرف بعد مزامنة طور DCT. البحث محدود بمقياس الزرع وإزاحة تسلسل صفرية.",
+                    reason = "تم العثور على المعرف بنجاح عبر $modeText.",
                     progressPercent = 100, elapsedMillis = elapsed, finalStage = ForensicScanStage.FINALIZING,
-                    evidence = ForensicEvidenceSummary(candidateRegionCount = synchronized.extraction.blocksUsed, usableRegionCount = synchronized.extraction.blocksUsed, crcVerified = true, diagnostic = "فرضيات هندسية: ${synchronized.hypothesesTested}؛ طور X=${synchronized.geometry.pixelPhaseX}، Y=${synchronized.geometry.pixelPhaseY}")
+                    evidence = ForensicEvidenceSummary(
+                        candidateRegionCount = synchronized.extraction.blocksUsed,
+                        usableRegionCount = synchronized.extraction.blocksUsed,
+                        crcVerified = true,
+                        diagnostic = "فرضيات: ${synchronized.hypothesesTested}؛ مقياس=${"%.2f".format(synchronized.geometry.scaleFactor)}؛ طور=(${synchronized.geometry.pixelPhaseX},${synchronized.geometry.pixelPhaseY})"
+                    )
                 )
             } else {
                 onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "لم يُعثر على معرف موثق"))
                 ForensicScanResult(
                     status = ForensicScanStatus.INSUFFICIENT_EVIDENCE,
-                    reason = "لم يُعثر على تطابق ضمن المقياس الحالي وإزاحة التسلسل صفر. لم يُنفذ بحث شامل عن التحجيم أو إزاحات القص.",
+                    reason = "لم يُعثر على تطابق موثق. أرفق ملف PDF المحمي الأصلي للمقارنة المرجعية إذا كانت اللقطة مقصوصة بشدة.",
                     progressPercent = 100, elapsedMillis = elapsed, finalStage = ForensicScanStage.FINALIZING,
-                    evidence = ForensicEvidenceSummary(candidateRegionCount = raster.width / 8 * (raster.height / 8), usableRegionCount = 0, crcVerified = false, diagnostic = "مزامنة هندسية محدودة؛ ليست محرك استعادة قص/تحجيم كامل")
+                    evidence = ForensicEvidenceSummary(candidateRegionCount = raster.width / 8 * (raster.height / 8), usableRegionCount = 0, crcVerified = false, diagnostic = "لم يتطابق أي مقياس أو إزاحة")
                 )
             }
         } catch (cancelled: ForensicOperationCancelledException) {
@@ -92,7 +107,7 @@ internal class ForensicBitmapProductionEngine {
         }
     }
 
-    private fun Bitmap.toForensicRaster(): ForensicArgbRaster {
+    internal fun Bitmap.toForensicRaster(): ForensicArgbRaster {
         require(width >= 8 && height >= 8) { "أبعاد الصورة أصغر من الحد الأدنى 8×8" }
         val pixels = IntArray(width * height)
         getPixels(pixels, 0, width, 0, 0, width, height)
