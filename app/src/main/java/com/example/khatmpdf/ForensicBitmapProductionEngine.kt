@@ -55,11 +55,9 @@ internal class ForensicBitmapProductionEngine {
     fun recoverScreenshot(
         screenshot: Bitmap,
         cancellation: ForensicCancellationToken,
-        onProgress: (ForensicProgress) -> Unit = {},
-        referencePage: Bitmap? = null
+        referencePage: Bitmap? = null,
+        onProgress: (ForensicProgress) -> Unit = {}
     ): ForensicScanResult {
-        val started = System.nanoTime()
-        return try {
             onProgress(ForensicProgress(ForensicScanStage.PREPARING_INPUT, 5, detail = "تهيئة لقطة الشاشة"))
             cancellation.throwIfCancelled()
             val raster = screenshot.toForensicRaster()
