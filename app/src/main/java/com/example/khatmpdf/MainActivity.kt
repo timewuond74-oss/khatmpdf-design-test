@@ -383,8 +383,6 @@ class MainActivity : Activity() {
         root.addView(coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
             setOnClickListener { CroppedComparisonManager.showScreen(this@MainActivity) { showHome() } }
         }, matchWrap())
-            setOnClickListener { startUnifiedForensicScan() }
-        }, matchWrap())
         root.addView(coloredSecondaryButton("استخراج العلامة من لقطة شاشة مقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
             setOnClickListener { startForensicImageScan(screenshotMode = true) }
         }, matchWrap())
