@@ -139,25 +139,86 @@ internal class ForensicPdfProductionEngine(
         val renderer = PdfRenderer(referencePdf)
         try {
             require(renderer.pageCount > 0) { "ملف PDF المرجعي لا يحتوي على صفحات" }
-            // يكفي عرض كل صفحة: بحث واحد يغطي جميع الصفحات بدلاً من تكراره لكل صفحة
+            val started = System.nanoTime()
+            fun elapsed() = (System.nanoTime() - started) / 1_000_000L
+            val shot = ForensicLuma.from(with(bitmapEngine) { screenshot.toForensicRaster() })
             val widths = linkedSetOf<Int>()
+            val alignments = mutableListOf<Pair<Int, ForensicAlignment>>()
+
+            fun matched(index: Int, found: ForensicDctSynchronizationResult) = ForensicScanResult(
+                status = ForensicScanStatus.MATCH,
+                recipientId = found.verifiedRecipient.recipientId,
+                reason = "تم العثور على المعرف بمطابقة اللقطة مع الصفحة ${index + 1}.",
+                progressPercent = 100,
+                elapsedMillis = elapsed(),
+                finalStage = ForensicScanStage.FINALIZING,
+                evidence = ForensicEvidenceSummary(
+                    candidateRegionCount = found.extraction.blocksUsed,
+                    usableRegionCount = found.extraction.blocksUsed,
+                    crcVerified = true,
+                    diagnostic = "مقياس=${"%.3f".format(found.geometry.scaleFactor)}"
+                )
+            )
+
             for (index in 0 until renderer.pageCount) {
                 cancellation.throwIfCancelled()
-                val page = renderer.openPage(index)
-                try {
-                    widths.add((page.width * renderScale(page.width, page.height)).toInt().coerceAtLeast(8))
-                } finally {
-                    page.close()
+                onProgress(ForensicProgress(
+                    ForensicScanStage.LOCALIZATION,
+                    5 + index * 85 / renderer.pageCount,
+                    detail = "تحديد موقع اللقطة في الصفحة ${index + 1} من ${renderer.pageCount}"
+                ))
+                val page = renderPage(renderer, index)
+                widths.add(page.width)
+                val alignment = ForensicReferenceRegistration.align(shot, page, cancellation) ?: continue
+                alignments.add(index to alignment)
+                if (alignment.score >= ForensicReferenceRegistration.CONFIDENT_SCORE) {
+                    ForensicReferenceRegistration.extract(shot, page, alignment, cancellation)
+                        ?.let { return matched(index, it) }
                 }
             }
+
+            val best = alignments.maxByOrNull { it.second.score }
+            if (best != null && best.second.score >= ForensicReferenceRegistration.CONFIDENT_SCORE) {
+                // الموقع معروف بدقة، فلا فائدة من مسح المقاييس
+                return ForensicScanResult(
+                    status = ForensicScanStatus.INSUFFICIENT_EVIDENCE,
+                    reason = "طابقت اللقطة الصفحة ${best.first + 1}، لكن البصمة ضعيفة جداً ولا يمكن التحقق منها (تصغير أو ضغط شديد، أو جزء صغير من الصفحة).",
+                    progressPercent = 100,
+                    elapsedMillis = elapsed(),
+                    finalStage = ForensicScanStage.FINALIZING
+                )
+            }
+
+            // تعذر تحديد الموقع: تجربة سريعة للمقاييس الأرجح فقط
             return bitmapEngine.recoverScreenshot(
                 screenshot = screenshot,
                 cancellation = cancellation,
                 referenceWidths = widths.toIntArray(),
+                exhaustive = false,
                 onProgress = onProgress
             )
         } finally {
             renderer.close()
+        }
+    }
+
+    private fun renderPage(renderer: PdfRenderer, index: Int): ForensicLuma {
+        val page = renderer.openPage(index)
+        var bitmap: Bitmap? = null
+        try {
+            val scale = renderScale(page.width, page.height)
+            val rendered = Bitmap.createBitmap(
+                (page.width * scale).toInt().coerceAtLeast(8),
+                (page.height * scale).toInt().coerceAtLeast(8),
+                Bitmap.Config.ARGB_8888
+            )
+            bitmap = rendered
+            rendered.eraseColor(android.graphics.Color.WHITE)
+            page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            return ForensicLuma.from(with(bitmapEngine) { rendered.toForensicRaster() })
+        } finally {
+            bitmap?.recycle()
+            page.close()
         }
     }
 

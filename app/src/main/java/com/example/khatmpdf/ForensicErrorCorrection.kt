@@ -19,6 +19,29 @@ internal object ForensicErrorCorrection {
     /** موضع النسخة رقم index داخل الإطار المشذَّر. */
     fun interleavedPosition(index: Int, size: Int): Int = (index * interleaveMultiplier(size)) % size
 
+    /**
+     * فك بالقرار اللين: يجمع قوة الإشارة للنسخ السبع بدلاً من التصويت، فيتحمل ضغطاً أشد.
+     * correctedCopies = عدد النسخ المخالفة للقرار.
+     */
+    fun decodeSoft(evidence: DoubleArray, payloadByteCount: Int): DecodeResult? {
+        val bitCount = payloadByteCount * 8
+        if (payloadByteCount <= 0 || evidence.size != bitCount * REPETITIONS) return null
+        val output = ByteArray(payloadByteCount)
+        var disagreeing = 0
+        for (bit in 0 until bitCount) {
+            var total = 0.0
+            for (copy in 0 until REPETITIONS) total += evidence[interleavedPosition(bit * REPETITIONS + copy, evidence.size)]
+            val value = total > 0.0
+            for (copy in 0 until REPETITIONS) {
+                if ((evidence[interleavedPosition(bit * REPETITIONS + copy, evidence.size)] > 0.0) != value) disagreeing++
+            }
+            if (value) {
+                output[bit / 8] = (output[bit / 8].toInt() or (1 shl (7 - bit % 8))).toByte()
+            }
+        }
+        return DecodeResult(output, disagreeing, 0)
+    }
+
     fun encode(payload: ByteArray): BooleanArray {
         require(payload.isNotEmpty()) { "Payload cannot be empty" }
         val bitCount = payload.size * 8
