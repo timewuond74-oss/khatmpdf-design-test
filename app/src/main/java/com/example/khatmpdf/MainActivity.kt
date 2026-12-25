@@ -385,6 +385,9 @@ private fun isActivityAlive(): Boolean {
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
+        root.addView(coloredSecondaryButton("فحص ملف محمي (صورة أو PDF)", "#0099CC", "#0077A3", "#005C80", Color.WHITE).apply {
+            setOnClickListener { startUnifiedForensicScan() }
+        }, matchWrap())
         root.addView(coloredSecondaryButton("استخراج العلامة بالمقارنة (لقطة مقصوصة)", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
             setOnClickListener {
                 if (!ensureLicense()) return@setOnClickListener
@@ -392,10 +395,7 @@ private fun isActivityAlive(): Boolean {
                 CroppedComparisonManager.showScreen(this@MainActivity) { showHome() }
             }
         }, matchWrap())
-        root.addView(coloredSecondaryButton("فحص ملف محمي (صورة أو PDF)", "#0099CC", "#0077A3", "#005C80", Color.WHITE).apply {
-            setOnClickListener { startUnifiedForensicScan() }
-        }, matchWrap())
-        root.addView(secondaryButton("إدارة سجل المستلمين").apply {
+        root.addView(coloredSecondaryButton("إدارة سجل المستلمين", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply {
             setOnClickListener { if (ensureLicense()) showRecipientRegistryScreen() }
         }, matchWrap())
 
@@ -947,18 +947,17 @@ private fun isActivityAlive(): Boolean {
                 postToUi {
                     endProcessing()
                     val title = when (result.status) {
-                        ForensicScanStatus.MATCH -> "تم العثور على بصمة موثقة"
+                        ForensicScanStatus.MATCH -> "نجح استخراج البصمة الجنائية"
                         ForensicScanStatus.NO_MATCH -> "لم يتم العثور على تطابق"
                         ForensicScanStatus.INSUFFICIENT_EVIDENCE -> "الأدلة غير كافية"
                         ForensicScanStatus.CANCELLED -> "أُلغيت عملية الفحص"
                         ForensicScanStatus.ERROR -> "تعذر إكمال الفحص"
                     }
-                    val identity = if (result.status == ForensicScanStatus.MATCH) {
-                        "\nالمعرف: ${result.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
-                    } else ""
-                    val evidence = result.evidence?.diagnostic?.let { "\nالتفاصيل: $it" } ?: ""
+                    val message = if (result.status == ForensicScanStatus.MATCH) {
+                        "المعرف: ${result.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
+                    } else "سبب الفشل: ${result.reason ?: "غير معروف"}"
                     AlertDialog.Builder(this).setTitle(title)
-                        .setMessage((result.reason ?: "لا توجد تفاصيل إضافية") + identity + evidence + "\nالمدة: ${result.elapsedMillis} ms")
+                        .setMessage(message)
                         .setPositiveButton("حسناً", null).show()
                 }
             } catch (error: OutOfMemoryError) {
@@ -1227,10 +1226,12 @@ private fun isActivityAlive(): Boolean {
                 val recipient = summary.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
                 postToUi {
                     endProcessing()
-                    val title = if (summary.recipientId != null) "تم العثور على بصمة في PDF" else "لم يتم العثور على تطابق"
-                    val identity = summary.recipientId?.let { "\nالمعرف: $it\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}" } ?: ""
+                    val title = if (summary.recipientId != null) "نجح استخراج البصمة الجنائية" else "فشل استخراج البصمة"
+                    val message = summary.recipientId?.let {
+                        "المعرف: $it\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
+                    } ?: "سبب الفشل: ${summary.reason}"
                     AlertDialog.Builder(this).setTitle(title)
-                        .setMessage("الصفحات المفحوصة: ${summary.pagesScanned}\n" + summary.reason + identity + (summary.diagnostic?.let { "\nالتفاصيل: $it" } ?: ""))
+                        .setMessage(message)
                         .setPositiveButton("حسناً", null).show()
                 }
             } catch (error: OutOfMemoryError) {

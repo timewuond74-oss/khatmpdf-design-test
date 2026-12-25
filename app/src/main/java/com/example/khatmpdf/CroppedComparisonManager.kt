@@ -125,21 +125,14 @@ internal object CroppedComparisonManager {
             minHeight = dp(50)
         }
 
-        fun secondaryBtn(text: String) = Button(activity).apply {
-            this.text = text
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            isAllCaps = false
-            setTextColor(Color.rgb(27, 42, 72))
+        fun colorBtn(text: String, top: String, bottom: String, stroke: String) = primaryBtn(text).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(250, 252, 255), Color.rgb(211, 224, 243))
+                intArrayOf(Color.parseColor(top), Color.parseColor(bottom))
             ).apply {
-                cornerRadius = dp(15).toFloat()
-                setStroke(dp(1), Color.rgb(185, 201, 224))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.parseColor(stroke))
             }
-            elevation = dp(3).toFloat()
-            minHeight = dp(48)
         }
 
         val scroll = ScrollView(activity).apply {
@@ -156,8 +149,7 @@ internal object CroppedComparisonManager {
         content.addView(title("استخراج العلامة من لقطة شاشة مقصوصة"))
         content.addView(label("ارفع اللقطة المقصوصة، وأرفق ملف PDF المحمي الأصلي لمقارنة اللقطة به وتحديد موقع القص والمقياس بدقة."))
 
-        content.addView(title("1. ملف PDF الأصلي المحمي (للمقارنة المرجعية)"))
-        content.addView(secondaryBtn("اختيار ملف PDF المحمي").apply {
+        content.addView(colorBtn("اختيار ملف PDF المحمي", "#EF5350", "#C62828", "#A51F1F").apply {
             setOnClickListener {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -172,8 +164,7 @@ internal object CroppedComparisonManager {
         refPdfUri?.let { refPdfLabel?.text = "ملف PDF المرجعي: ${queryName(activity, it) ?: "protected.pdf"}" }
         content.addView(refPdfLabel)
 
-        content.addView(title("2. اللقطة المقصوصة (واتساب / فيسبوك / سيجنال)"))
-        content.addView(secondaryBtn("اختيار صورة اللقطة المقصوصة").apply {
+        content.addView(colorBtn("اختيار صورة اللقطة المقصوصة", "#3D8BFF", "#1958CD", "#164AB4").apply {
             setOnClickListener {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -191,17 +182,10 @@ internal object CroppedComparisonManager {
         statusLabel = label("")
         content.addView(statusLabel)
 
-        runButton = primaryBtn("إجراء المقارنة والفحص").apply {
+        runButton = colorBtn("إجراء المقارنة والفحص", "#32CD32", "#228B22", "#176B17").apply {
             setOnClickListener { executeComparison(activity) }
         }
         content.addView(runButton, matchWrap())
-
-        content.addView(secondaryBtn("العودة إلى الرئيسية").apply {
-            setOnClickListener {
-                clearUiReferences()
-                onBackHome()
-            }
-        }, matchWrap())
 
         activity.setContentView(scroll)
     }
@@ -318,23 +302,22 @@ internal object CroppedComparisonManager {
                     statusLabel?.text = if (scanResult.status == ForensicScanStatus.MATCH) "تم العثور على البصمة" else "انتهى الفحص"
 
                     val title = when (scanResult.status) {
-                        ForensicScanStatus.MATCH -> "تم العثور على بصمة موثقة"
+                        ForensicScanStatus.MATCH -> "نجح استخراج البصمة الجنائية"
                         ForensicScanStatus.NO_MATCH -> "لم يتم العثور على تطابق"
                         ForensicScanStatus.INSUFFICIENT_EVIDENCE -> "الأدلة غير كافية"
                         ForensicScanStatus.CANCELLED -> "أُلغيت العملية"
                         ForensicScanStatus.ERROR -> "تعذر إكمال الفحص"
                     }
-                    val identity = if (scanResult.status == ForensicScanStatus.MATCH) {
-                        "\n\nالمعرف: ${scanResult.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
-                    } else ""
-                    val diag = scanResult.evidence?.diagnostic?.let { "\nالتفاصيل: $it" } ?: ""
-                    val tip = if (scanResult.status != ForensicScanStatus.MATCH && currentRefUri == null) {
-                        "\n\nنصيحة: أرفق ملف PDF المحمي الأصلي في الحقل الأول لتمكين المطابقة المرجعية للقطات المقصوصة."
-                    } else ""
+                    val message = if (scanResult.status == ForensicScanStatus.MATCH) {
+                        "المعرف: ${scanResult.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
+                    } else {
+                        val tip = if (currentRefUri == null) "\n\nنصيحة: أرفق ملف PDF المحمي ثم أعد الفحص." else ""
+                        "سبب الفشل: ${scanResult.reason ?: "غير معروف"}$tip"
+                    }
 
                     AlertDialog.Builder(activity)
                         .setTitle(title)
-                        .setMessage((scanResult.reason ?: "") + identity + diag + "\nالمدة: ${scanResult.elapsedMillis} ms" + tip)
+                        .setMessage(message)
                         .setPositiveButton("حسناً", null)
                         .show()
                 }

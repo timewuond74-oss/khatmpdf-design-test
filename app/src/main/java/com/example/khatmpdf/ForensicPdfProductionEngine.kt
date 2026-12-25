@@ -190,13 +190,16 @@ internal class ForensicPdfProductionEngine(
             }
 
             // تعذر تحديد الموقع: تجربة سريعة للمقاييس الأرجح فقط
-            return bitmapEngine.recoverScreenshot(
+            val fallback = bitmapEngine.recoverScreenshot(
                 screenshot = screenshot,
                 cancellation = cancellation,
                 referenceWidths = widths.toIntArray(),
                 exhaustive = false,
                 onProgress = onProgress
             )
+            return if (fallback.status == ForensicScanStatus.INSUFFICIENT_EVIDENCE) {
+                fallback.copy(reason = "تعذر تحديد موقع اللقطة في أي صفحة من ملف PDF المرفق. تأكد أنه الملف الصحيح وأن اللقطة غير مقلوبة أو مائلة وتحتوي جزءاً أكبر من الصفحة.")
+            } else fallback
         } finally {
             renderer.close()
         }
