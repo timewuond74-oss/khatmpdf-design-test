@@ -1,14 +1,20 @@
 package com.example.khatmpdf
 
-import kotlin.math.max
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
  * Multi-scale, crop-resilient screenshot synchronizer for the DCT carrier.
- * Supports both blind multi-scale pyramid synchronization and reference-assisted
- * alignment against the original protected PDF page.
+ * Searches scale, block phase and sequence offset, with or without the
+ * protected PDF page width.
  */
 internal data class ForensicDctGeometry(
     val pixelPhaseX: Int,
@@ -71,278 +77,237 @@ internal object ForensicDctGeometrySynchronizer {
         return null
     }
 
+    private const val WINDOW = 1600          // أكبر ضلع يُحلَّل بعد إعادة المقياس
+    private const val SCALE_STEP = 1.0025f   // خطأ المقياس الأكبر من ~0.3% يُفشل الاستخراج
+    private const val CARRIERS = 8
+    private val carrierU = intArrayOf(1, 1, 2, 2, 3, 1, 3, 2)
+    private val carrierV = intArrayOf(1, 2, 1, 2, 1, 3, 2, 3)
+
+    // عرض صفحات A4 وLetter (طولي وعرضي) عند معامل الرسم 2.25 المستخدم في الحماية
+    private val standardPageWidths = intArrayOf(1338, 1377, 1894, 1782)
+    private val screenWidths = intArrayOf(720, 1080, 1170, 1179, 1206, 1284, 1290, 1440)
+
+    private val basis = Array(8) { k ->
+        FloatArray(8) { n ->
+            (sqrt((if (k == 0) 1.0 else 2.0) / 8.0) * cos(PI * (2 * n + 1) * k / 16.0)).toFloat()
+        }
+    }
+    private val pnTable = FloatArray(CODED_BITS * CARRIERS) {
+        ForensicDctCarrierCore.pn(it / CARRIERS, it % CARRIERS).toFloat()
+    }
+    private val positions = IntArray(CODED_BITS) {
+        ForensicErrorCorrection.interleavedPosition(it, CODED_BITS)
+    }
+
     /**
-     * Reference-assisted recovery:
-     * Matches a cropped/compressed screenshot against the protected PDF page to recover
-     * the exact scale factor and crop origin (cropX, cropY), then extracts the DCT payload.
+     * يبحث عن المقياس وطور الشبكة وإزاحة التسلسل معاً. القص لا يحتاج إلى تحديد موقعه
+     * لأن كل الإزاحات الـ448 تُجرَّب. الصفحة المرجعية مطلوبة لعرضها فقط.
+     *
+     * @param referenceWidths عرض صفحات PDF المحمي بالبكسل، أو فارغة للبحث دون مرجع.
+     * @param exhaustive عند false تُجرَّب المقاييس الأرجح فقط.
      */
-    fun synchronizeWithReference(
+    fun searchScales(
         screenshot: ForensicArgbRaster,
-        referencePage: ForensicArgbRaster,
-        cancellation: ForensicCancellationToken = ForensicCancellationToken()
+        referenceWidths: IntArray = IntArray(0),
+        exhaustive: Boolean = true,
+        cancellation: ForensicCancellationToken = ForensicCancellationToken(),
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ): ForensicDctSynchronizationResult? {
-        if (screenshot.width < 32 || screenshot.height < 32) return null
-
-        val origRowStrideMod = (referencePage.width / 8) % CODED_BITS
-        val baseRatio = min(
-            screenshot.width.toFloat() / referencePage.width.toFloat(),
-            screenshot.height.toFloat() / referencePage.height.toFloat()
-        )
-
-        // Build scale candidates around the dimension ratio AND common screen/WhatsApp ratios
-        val rawScales = linkedSetOf<Float>()
-        val multipliers = floatArrayOf(
-            1.0f, 0.98f, 1.02f, 0.95f, 1.05f, 0.90f, 1.10f,
-            0.85f, 1.15f, 0.80f, 1.20f, 0.70f, 0.60f, 0.50f
-        )
-        for (m in multipliers) {
-            val s = (baseRatio * m).coerceIn(0.20f, 1.50f)
-            rawScales.add((s * 100f).roundToInt() / 100f)
+        val width = screenshot.width
+        val height = screenshot.height
+        val luma = FloatArray(width * height) {
+            val p = screenshot.pixels[it]
+            0.299f * ((p ushr 16) and 0xff) + 0.587f * ((p ushr 8) and 0xff) + 0.114f * (p and 0xff)
         }
-        for (direct in floatArrayOf(0.35f, 0.40f, 0.43f, 0.45f, 0.48f, 0.50f, 0.55f, 0.60f, 0.65f, 0.70f, 0.75f, 0.80f, 0.90f, 1.0f)) {
-            rawScales.add(direct)
-        }
-
-        // Deduplicate scales that differ by less than 0.015 to speed up matching
-        val scaleSet = mutableListOf<Float>()
-        for (candidate in rawScales.sorted()) {
-            if (scaleSet.none { kotlin.math.abs(it - candidate) < 0.015f }) {
-                scaleSet.add(candidate)
-            }
-        }
-
-        // Downsample by 2x for rapid coarse crop localization
-        val fastShotW = (screenshot.width / 2).coerceAtLeast(16)
-        val fastShotH = (screenshot.height / 2).coerceAtLeast(16)
-        val fastShot = ForensicDctCarrierCore.resizeBilinear(screenshot, fastShotW, fastShotH)
-        val fastShotNorm = normalizeLuma(fastShot)
-
-        var totalTested = 0
-
-        for (scale in scaleSet) {
-            cancellation.throwIfCancelled()
-            val scaledRefW = (referencePage.width * scale).roundToInt()
-            val scaledRefH = (referencePage.height * scale).roundToInt()
-            if (scaledRefW < screenshot.width || scaledRefH < screenshot.height) continue
-
-            // Guard against OutOfMemoryError when upscaling high-res screenshots
-            val restoredW = (screenshot.width / scale).roundToInt().coerceAtLeast(16)
-            val restoredH = (screenshot.height / scale).roundToInt().coerceAtLeast(16)
-            if (max(restoredW, restoredH) > 4800) continue
-
-            // Fast coarse crop localization on half-resolution buffers
-            val fastRefW = (scaledRefW / 2).coerceAtLeast(fastShotW)
-            val fastRefH = (scaledRefH / 2).coerceAtLeast(fastShotH)
-            val fastRef = ForensicDctCarrierCore.resizeBilinear(referencePage, fastRefW, fastRefH)
-            val fastRefNorm = normalizeLuma(fastRef)
-
-            val coarseMatch = locateCropOrigin(
-                fastShotNorm, fastShotW, fastShotH,
-                fastRefNorm, fastRefW, fastRefH,
-                cancellation
-            ) ?: continue
-
-            val cropXScaled = coarseMatch.first * 2
-            val cropYScaled = coarseMatch.second * 2
-
-            // Upscale the screenshot back to the original planted scale (1 / scale)
-            val restoredShot = ForensicDctCarrierCore.resizeBilinear(screenshot, restoredW, restoredH)
-
-            val origCropX = (cropXScaled / scale).roundToInt()
-            val origCropY = (cropYScaled / scale).roundToInt()
-
-            // Predicted 8x8 phase and block offset in the original planted raster
-            val predPhaseX = (8 - (origCropX % 8)) % 8
-            val predPhaseY = (8 - (origCropY % 8)) % 8
-            val predBlockX = (origCropX + predPhaseX) / 8
-            val predBlockY = (origCropY + predPhaseY) / 8
-            val predOffset = ((predBlockY * origRowStrideMod + predBlockX) % CODED_BITS + CODED_BITS) % CODED_BITS
-
-            // Search a tight neighborhood around the predicted phase and block offset (+-3 blocks)
-            val offsetCandidates = buildList {
-                for (dy in -3..3) {
-                    for (dx in -3..3) {
-                        val off = ((predOffset + dy * origRowStrideMod + dx) % CODED_BITS + CODED_BITS) % CODED_BITS
-                        add(off)
-                    }
+        val scales = candidateScales(width, referenceWidths, exhaustive)
+        val heapThreads = (Runtime.getRuntime().maxMemory() / (160L * 1024 * 1024)).toInt()
+        val threads = min(Runtime.getRuntime().availableProcessors() - 1, min(heapThreads, 4)).coerceAtLeast(1)
+        val pool = Executors.newFixedThreadPool(threads)
+        try {
+            var done = 0
+            for (batch in scales.chunked(threads)) {
+                cancellation.throwIfCancelled()
+                val tasks = batch.map { scale ->
+                    Callable { tryScale(luma, width, height, scale, referenceWidths, cancellation) }
                 }
-            }.distinct().toIntArray()
-
-            val strideCandidates = intArrayOf(
-                origRowStrideMod,
-                (origRowStrideMod + 1) % CODED_BITS,
-                (origRowStrideMod + CODED_BITS - 1) % CODED_BITS
-            ).distinct().toIntArray()
-
-            val phaseXOrder = intArrayOf(
-                predPhaseX,
-                (predPhaseX + 1) % 8,
-                (predPhaseX + 7) % 8,
-                (predPhaseX + 2) % 8,
-                (predPhaseX + 6) % 8
-            ).distinct().toIntArray()
-
-            val phaseYOrder = intArrayOf(
-                predPhaseY,
-                (predPhaseY + 1) % 8,
-                (predPhaseY + 7) % 8,
-                (predPhaseY + 2) % 8,
-                (predPhaseY + 6) % 8
-            ).distinct().toIntArray()
-
-            val res = synchronizeSpreadSpectrum(
-                image = restoredShot,
-                rowStrideCandidates = strideCandidates,
-                sequenceOffsetCandidates = offsetCandidates,
-                phaseCandidatesX = phaseXOrder,
-                phaseCandidatesY = phaseYOrder,
-                maxHypotheses = 5000,
-                cancellation = cancellation
-            )
-            totalTested += res?.hypothesesTested ?: 1200
-            if (res != null) {
-                return res.copy(
-                    geometry = res.geometry.copy(scaleFactor = scale),
-                    hypothesesTested = totalTested
-                )
+                val results = try {
+                    pool.invokeAll(tasks).map { it.get() }
+                } catch (error: ExecutionException) {
+                    throw error.cause ?: error
+                }
+                done += batch.size
+                onProgress(done, scales.size)
+                results.firstOrNull { it != null }?.let {
+                    return it.copy(hypothesesTested = done * 64 * CODED_BITS)
+                }
             }
+            return null
+        } finally {
+            pool.shutdownNow()
         }
-        return null
     }
 
-    /**
-     * Blind multi-scale recovery when no reference PDF is supplied.
-     * Tests common screen/WhatsApp scaling ratios and searches all 448 sequence offsets.
-     */
-    fun synchronizeBlindMultiScale(
-        screenshot: ForensicArgbRaster,
-        cancellation: ForensicCancellationToken = ForensicCancellationToken()
-    ): ForensicDctSynchronizationResult? {
-        // First try 1.0x unscaled (e.g. direct image or unscaled screenshot) with all 448 offsets
-        val unscaledStride = (screenshot.width / 8) % CODED_BITS
-        val allOffsets = IntArray(CODED_BITS) { it }
-        synchronizeSpreadSpectrum(
-            image = screenshot,
-            rowStrideCandidates = intArrayOf(unscaledStride),
-            sequenceOffsetCandidates = allOffsets,
-            phaseCandidatesX = IntArray(8) { it },
-            phaseCandidatesY = IntArray(8) { it },
-            maxHypotheses = 30_000,
-            cancellation = cancellation
-        )?.let { return it }
-
-        // Test common downscale ratios (e.g. 1080p phone screen viewing 300DPI A4 page -> ~0.435x, WhatsApp -> ~0.35x-0.65x)
-        val inverseScales = floatArrayOf(1.25f, 1.50f, 1.75f, 2.00f, 2.25f, 2.30f, 2.50f, 2.75f, 3.00f)
-        for (upScale in inverseScales) {
-            cancellation.throwIfCancelled()
-            val w = (screenshot.width * upScale).roundToInt()
-            val h = (screenshot.height * upScale).roundToInt()
-            if (max(w, h) > 3800) continue
-            val upscaled = ForensicDctCarrierCore.resizeBilinear(screenshot, w, h)
-            val stride = (upscaled.width / 8) % CODED_BITS
-
-            val res = synchronizeSpreadSpectrum(
-                image = upscaled,
-                rowStrideCandidates = intArrayOf(stride),
-                sequenceOffsetCandidates = allOffsets,
-                phaseCandidatesX = intArrayOf(0, 2, 4, 6),
-                phaseCandidatesY = intArrayOf(0, 2, 4, 6),
-                maxHypotheses = 8_000,
-                cancellation = cancellation
-            )
-            if (res != null) {
-                return res.copy(geometry = res.geometry.copy(scaleFactor = 1f / upScale))
-            }
+    /** المقاييس مرتبة من الأرجح إلى الأقل ترجيحاً دون تكرار. */
+    private fun candidateScales(shotWidth: Int, referenceWidths: IntArray, exhaustive: Boolean): List<Float> {
+        val pages = if (referenceWidths.isNotEmpty()) referenceWidths else standardPageWidths
+        val out = mutableListOf<Float>()
+        fun add(scale: Float) {
+            if (scale < 0.35f || scale > 1.5f) return
+            if (out.none { abs(it - scale) / scale < 0.001f }) out.add(scale)
         }
-        return null
-    }
-
-    private fun normalizeLuma(raster: ForensicArgbRaster): FloatArray {
-        val n = raster.pixels.size
-        val out = FloatArray(n)
-        var sum = 0.0
-        for (i in 0 until n) {
-            val p = raster.pixels[i]
-            val y = (0.299f * ((p ushr 16) and 0xff) + 0.587f * ((p ushr 8) and 0xff) + 0.114f * (p and 0xff))
-            out[i] = y
-            sum += y
+        fun around(scale: Float) {
+            add(scale); add(scale * SCALE_STEP); add(scale / SCALE_STEP)
         }
-        val mean = (sum / n).toFloat()
-        var sq = 0.0
-        for (i in 0 until n) {
-            out[i] -= mean
-            sq += out[i] * out[i]
+        around(1f)
+        for (page in pages) around(shotWidth.toFloat() / page)
+        for (page in pages) for (screen in screenWidths) add(screen.toFloat() / page)
+        if (exhaustive) {
+            val centre = (shotWidth.toFloat() / pages[0]).coerceIn(0.5f, 1.2f)
+            val steps = (ln(1.5 / 0.35) / ln(SCALE_STEP.toDouble())).toInt()
+            var scale = 0.35f
+            val grid = FloatArray(steps) { val value = scale; scale *= SCALE_STEP; value }
+            grid.sortedBy { abs(ln(it / centre)) }.forEach { add(it) }
         }
-        val std = sqrt(sq / n).toFloat().coerceAtLeast(1f)
-        for (i in 0 until n) out[i] /= std
         return out
     }
 
-    private fun locateCropOrigin(
-        shot: FloatArray, shotW: Int, shotH: Int,
-        ref: FloatArray, refW: Int, refH: Int,
-        cancellation: ForensicCancellationToken
-    ): Pair<Int, Int>? {
-        val coarseStep = 4
-        val sampleStep = 3
-        var bestX = 0
-        var bestY = 0
-        var bestScore = Float.NEGATIVE_INFINITY
+    private fun tryScale(
+        shot: FloatArray, shotW: Int, shotH: Int, scale: Float,
+        referenceWidths: IntArray, cancellation: ForensicCancellationToken
+    ): ForensicDctSynchronizationResult? {
+        val w = min(WINDOW, (shotW / scale).toInt())
+        val h = min(WINDOW, (shotH / scale).toInt())
+        if (w < 64 || h < 64) return null
+        val image = resample(shot, shotW, shotH, scale, w, h)
 
-        var y = 0
-        while (y <= refH - shotH) {
+        val strides = linkedSetOf<Int>()
+        if (referenceWidths.isNotEmpty()) {
+            referenceWidths.forEach { strides.add((it / 8) % CODED_BITS) }
+        } else {
+            strides.add(((shotW / scale).roundToInt() / 8) % CODED_BITS)
+            standardPageWidths.forEach { strides.add((it / 8) % CODED_BITS) }
+        }
+
+        // تحويل أفقي مرة واحدة لكل البكسلات ثم يُعاد استخدامه في الأطوار الـ64
+        val rowW = w - 7
+        val horizontal = Array(3) { u ->
+            val b = basis[u + 1]
+            val plane = FloatArray(rowW * h)
+            for (y in 0 until h) {
+                if (y % 64 == 0) cancellation.throwIfCancelled()
+                for (x in 0 until rowW) {
+                    val i = y * w + x
+                    plane[y * rowW + x] = image[i] * b[0] + image[i + 1] * b[1] + image[i + 2] * b[2] +
+                        image[i + 3] * b[3] + image[i + 4] * b[4] + image[i + 5] * b[5] +
+                        image[i + 6] * b[6] + image[i + 7] * b[7]
+                }
+            }
+            plane
+        }
+
+        val coefficients = FloatArray((w / 8) * (h / 8) * CARRIERS)
+        val folded = FloatArray(CODED_BITS * CARRIERS)
+        for (phaseY in 0..7) for (phaseX in 0..7) {
             cancellation.throwIfCancelled()
-            var x = 0
-            while (x <= refW - shotW) {
-                var score = 0f
-                var sy = 0
-                while (sy < shotH) {
-                    val shotRow = sy * shotW
-                    val refRow = (y + sy) * refW + x
-                    var sx = 0
-                    while (sx < shotW) {
-                        score += shot[shotRow + sx] * ref[refRow + sx]
-                        sx += sampleStep
+            val wide = (w - phaseX) / 8
+            val high = (h - phaseY) / 8
+            var k = 0
+            for (by in 0 until high) for (bx in 0 until wide) {
+                var i = (phaseY + by * 8) * rowW + phaseX + bx * 8
+                for (c in 0 until CARRIERS) coefficients[k + c] = 0f
+                for (row in 0 until 8) {
+                    for (c in 0 until CARRIERS) {
+                        coefficients[k + c] += basis[carrierV[c]][row] * horizontal[carrierU[c] - 1][i]
                     }
-                    sy += sampleStep
+                    i += rowW
                 }
-                if (score > bestScore) {
-                    bestScore = score
-                    bestX = x
-                    bestY = y
-                }
-                x += coarseStep
+                k += CARRIERS
             }
-            y += coarseStep
-        }
-
-        // Fine 1-pixel refinement within +-4 pixels
-        val minX = (bestX - coarseStep).coerceIn(0, refW - shotW)
-        val maxX = (bestX + coarseStep).coerceIn(0, refW - shotW)
-        val minY = (bestY - coarseStep).coerceIn(0, refH - shotH)
-        val maxY = (bestY + coarseStep).coerceIn(0, refH - shotH)
-
-        for (ry in minY..maxY) {
-            for (rx in minX..maxX) {
-                var score = 0f
-                var sy = 0
-                while (sy < shotH) {
-                    val shotRow = sy * shotW
-                    val refRow = (ry + sy) * refW + rx
-                    var sx = 0
-                    while (sx < shotW) {
-                        score += shot[shotRow + sx] * ref[refRow + sx]
-                        sx += 2
+            for (stride in strides) {
+                folded.fill(0f)
+                var index = 0
+                for (by in 0 until high) {
+                    var residue = (by * stride) % CODED_BITS
+                    for (bx in 0 until wide) {
+                        val target = residue * CARRIERS
+                        for (c in 0 until CARRIERS) folded[target + c] += coefficients[index + c]
+                        index += CARRIERS
+                        residue++
+                        if (residue == CODED_BITS) residue = 0
                     }
-                    sy += 2
                 }
-                if (score > bestScore) {
-                    bestScore = score
-                    bestX = rx
-                    bestY = ry
+                for (offset in 0 until CODED_BITS) {
+                    if (!isPlausible(folded, offset)) continue
+                    val evidence = DoubleArray(CODED_BITS) { evidenceAt(folded, offset, it).toDouble() }
+                    val extraction = ForensicDctCarrierExtraction(
+                        ForensicDctChannel.SPREAD_SPECTRUM, evidence, wide * high
+                    )
+                    val decoded = extraction.decodeVerifiedPayload() ?: continue
+                    return ForensicDctSynchronizationResult(
+                        geometry = ForensicDctGeometry(phaseX, phaseY, stride, offset, scale),
+                        extraction = extraction,
+                        verifiedRecipient = decoded,
+                        hypothesesTested = 0
+                    )
                 }
             }
         }
-        return if (bestScore > 0f) (bestX to bestY) else null
+        return null
+    }
+
+    /** يرفض الإزاحة الخاطئة مبكراً بعد بضعة بتات دون أي حجز للذاكرة. */
+    private fun isPlausible(folded: FloatArray, offset: Int): Boolean {
+        var corrected = 0
+        val copies = ForensicErrorCorrection.REPETITIONS
+        for (bit in 0 until CODED_BITS / copies) {
+            var ones = 0
+            for (copy in 0 until copies) {
+                if (evidenceAt(folded, offset, positions[bit * copies + copy]) > 0f) ones++
+            }
+            corrected += min(ones, copies - ones)
+            if (corrected > ForensicErrorCorrection.MAX_CORRECTED_COPIES) return false
+        }
+        return true
+    }
+
+    private fun evidenceAt(folded: FloatArray, offset: Int, sequence: Int): Float {
+        var residue = sequence - offset
+        if (residue < 0) residue += CODED_BITS
+        val f = residue * CARRIERS
+        val s = sequence * CARRIERS
+        var sum = 0f
+        for (c in 0 until CARRIERS) sum += folded[f + c] * pnTable[s + c]
+        return sum
+    }
+
+    /** يعيد منتصف اللقطة إلى المقياس الأصلي بمعامل دقيق (دون تقريب الأبعاد). */
+    private fun resample(
+        source: FloatArray, sourceW: Int, sourceH: Int, scale: Float, w: Int, h: Int
+    ): FloatArray {
+        val originX = (sourceW - w * scale) / 2f
+        val originY = (sourceH - h * scale) / 2f
+        val x0 = IntArray(w)
+        val wx = FloatArray(w)
+        for (x in 0 until w) {
+            val fx = (originX + (x + 0.5f) * scale - 0.5f).coerceIn(0f, (sourceW - 1).toFloat())
+            x0[x] = fx.toInt()
+            wx[x] = fx - x0[x]
+        }
+        val out = FloatArray(w * h)
+        for (y in 0 until h) {
+            val fy = (originY + (y + 0.5f) * scale - 0.5f).coerceIn(0f, (sourceH - 1).toFloat())
+            val y0 = fy.toInt()
+            val wy = fy - y0
+            val row0 = y0 * sourceW
+            val row1 = min(y0 + 1, sourceH - 1) * sourceW
+            for (x in 0 until w) {
+                val left = x0[x]
+                val right = min(left + 1, sourceW - 1)
+                val top = source[row0 + left] + (source[row0 + right] - source[row0 + left]) * wx[x]
+                val bottom = source[row1 + left] + (source[row1 + right] - source[row1 + left]) * wx[x]
+                out[y * w + x] = top + (bottom - top) * wy
+            }
+        }
+        return out
     }
 }

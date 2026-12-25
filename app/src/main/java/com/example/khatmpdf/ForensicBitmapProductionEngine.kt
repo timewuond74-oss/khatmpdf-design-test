@@ -9,9 +9,6 @@ import android.graphics.Bitmap
 internal class ForensicBitmapProductionEngine {
     companion object { private const val EMBEDDING_STRENGTH = 24.0 }
 
-    // آخر لقطة فشل معها البحث الأعمى؛ نتيجته لا تعتمد على الصفحة المرجعية فلا داعي لتكراره
-    private var blindSearchFailedFor: java.lang.ref.WeakReference<Bitmap>? = null
-
     fun embedImage(source: Bitmap, recipientId: String, cancellation: ForensicCancellationToken, onProgress: (ForensicProgress) -> Unit = {}): Bitmap {
         onProgress(ForensicProgress(ForensicScanStage.PREPARING_INPUT, 5, detail = "تهيئة الصورة"))
         cancellation.throwIfCancelled()
@@ -60,34 +57,29 @@ internal class ForensicBitmapProductionEngine {
     fun recoverScreenshot(
         screenshot: Bitmap,
         cancellation: ForensicCancellationToken,
-        onProgress: (ForensicProgress) -> Unit = {},
-        referencePage: Bitmap? = null
+        referenceWidths: IntArray = IntArray(0),
+        exhaustive: Boolean = true,
+        onProgress: (ForensicProgress) -> Unit = {}
     ): ForensicScanResult {
         val started = System.nanoTime()
         return try {
-            onProgress(ForensicProgress(ForensicScanStage.PREPARING_INPUT, 5, detail = "تهيئة لقطة الشاشة"))
+            onProgress(ForensicProgress(ForensicScanStage.PREPARING_INPUT, 2, detail = "تهيئة لقطة الشاشة"))
             cancellation.throwIfCancelled()
             val raster = screenshot.toForensicRaster()
-
-            var synchronized: ForensicDctSynchronizationResult? = null
-            var usedReference = false
-            if (referencePage != null) {
-                onProgress(ForensicProgress(ForensicScanStage.GEOMETRIC_SYNCHRONIZATION, 25, detail = "مطابقة اللقطة مع الصفحة المرجعية وتحديد موقع القص"))
-                val refRaster = referencePage.toForensicRaster()
-                synchronized = ForensicDctGeometrySynchronizer.synchronizeWithReference(raster, refRaster, cancellation)
-                usedReference = synchronized != null
-            }
-
-            if (synchronized == null && blindSearchFailedFor?.get() !== screenshot) {
-                onProgress(ForensicProgress(ForensicScanStage.GEOMETRIC_SYNCHRONIZATION, 55, detail = "البحث الهرمي متعدد المقاييس عن شبكة DCT"))
-                synchronized = ForensicDctGeometrySynchronizer.synchronizeBlindMultiScale(raster, cancellation)
-                if (synchronized == null) blindSearchFailedFor = java.lang.ref.WeakReference(screenshot)
+            val synchronized = ForensicDctGeometrySynchronizer.searchScales(
+                raster, referenceWidths, exhaustive, cancellation
+            ) { done, total ->
+                onProgress(ForensicProgress(
+                    ForensicScanStage.GEOMETRIC_SYNCHRONIZATION,
+                    (5 + done * 90 / total).coerceIn(5, 95),
+                    detail = "تجربة المقياس $done من $total"
+                ))
             }
 
             val elapsed = (System.nanoTime() - started) / 1_000_000L
             if (synchronized != null) {
                 onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "تم التحقق من المعرف"))
-                val modeText = if (usedReference) "المطابقة المرجعية" else "المزامنة متعددة المقاييس"
+                val modeText = if (referenceWidths.isNotEmpty()) "المطابقة المرجعية" else "المزامنة متعددة المقاييس"
                 ForensicScanResult(
                     status = ForensicScanStatus.MATCH, recipientId = synchronized.verifiedRecipient.recipientId,
                     reason = "تم العثور على المعرف بنجاح عبر $modeText.",

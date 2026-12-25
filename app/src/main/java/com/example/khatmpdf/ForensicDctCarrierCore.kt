@@ -44,6 +44,7 @@ internal data class ForensicDctCarrierExtraction(
         if (blocksUsed == 0 || codedBitEvidence.any { !it.isFinite() }) return null
         val hardBits = BooleanArray(codedBitEvidence.size) { codedBitEvidence[it] > 0.0 }
         val corrected = ForensicErrorCorrection.decode(hardBits, 8) ?: return null
+        if (corrected.correctedCopies > ForensicErrorCorrection.MAX_CORRECTED_COPIES) return null
         return ForensicRecipientIdCodec.decode(corrected.payload)
     }
 }

@@ -44,12 +44,15 @@ internal object CroppedComparisonManager {
     private var statusLabel: TextView? = null
     private var runButton: Button? = null
     private var progressDialog: AlertDialog? = null
+    private var activeToken: ForensicCancellationToken? = null
 
     fun clearUiReferences() {
         refPdfLabel = null
         shotLabel = null
         statusLabel = null
         runButton = null
+        activeToken?.cancel()
+        activeToken = null
         progressDialog?.dismiss()
         progressDialog = null
     }
@@ -240,12 +243,19 @@ internal object CroppedComparisonManager {
             addView(progressBar, LinearLayout.LayoutParams(-1, -2))
             addView(percentLabel, LinearLayout.LayoutParams(-1, -2))
         }
+        val token = ForensicCancellationToken()
+        activeToken = token
         val dialog = AlertDialog.Builder(activity)
             .setTitle("فحص والمقارنة الجنائية")
             .setView(body)
             .setCancelable(false)
+            .setNegativeButton("إلغاء العملية") { _, _ ->
+                token.cancel()
+                statusLabel?.text = "جارٍ الإلغاء..."
+            }
             .create()
         dialog.show()
+        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         progressDialog = dialog
 
         // عداد يُظهر النسبة والوقت المنقضي حتى أثناء المراحل الطويلة
@@ -279,7 +289,6 @@ internal object CroppedComparisonManager {
                     ?: throw IllegalStateException("تعذر فك ترميز صورة اللقطة المقصوصة")
 
                 val bitmapEngine = ForensicBitmapProductionEngine()
-                val token = ForensicCancellationToken()
 
                 val scanResult: ForensicScanResult = if (currentRefUri != null) {
                     val pfd = activity.contentResolver.openFileDescriptor(currentRefUri, "r")
