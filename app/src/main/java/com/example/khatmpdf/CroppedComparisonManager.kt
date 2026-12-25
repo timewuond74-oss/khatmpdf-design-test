@@ -12,6 +12,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.View
 import android.widget.Button
@@ -225,11 +228,17 @@ internal object CroppedComparisonManager {
             max = 100
             progress = 5
         }
+        val percentLabel = TextView(activity).apply {
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(27, 42, 72))
+        }
         val body = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(12))
             addView(progressLabel, LinearLayout.LayoutParams(-1, -2))
             addView(progressBar, LinearLayout.LayoutParams(-1, -2))
+            addView(percentLabel, LinearLayout.LayoutParams(-1, -2))
         }
         val dialog = AlertDialog.Builder(activity)
             .setTitle("فحص والمقارنة الجنائية")
@@ -239,11 +248,26 @@ internal object CroppedComparisonManager {
         dialog.show()
         progressDialog = dialog
 
+        // عداد يُظهر النسبة والوقت المنقضي حتى أثناء المراحل الطويلة
+        val startedAt = SystemClock.elapsedRealtime()
+        val handler = Handler(Looper.getMainLooper())
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000L
+                percentLabel.text = "${progressBar.progress}%  •  ${seconds / 60} د ${seconds % 60} ث"
+                handler.postDelayed(this, 1000L)
+            }
+        }
+        ticker.run()
+
         fun updateProgress(percent: Int, msg: String) {
             activity.runOnUiThread {
                 if (isAlive(activity) && dialog.isShowing) {
                     progressBar.progress = percent.coerceIn(0, 100)
                     progressLabel.text = msg
+                    val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000L
+                    percentLabel.text = "${progressBar.progress}%  •  ${seconds / 60} د ${seconds % 60} ث"
                 }
             }
         }

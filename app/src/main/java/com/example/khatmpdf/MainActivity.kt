@@ -394,6 +394,9 @@ private fun isActivityAlive(): Boolean {
         root.addView(coloredSecondaryButton("فحص ملف محمي (صورة أو PDF)", "#0099CC", "#0077A3", "#005C80", Color.WHITE).apply {
             setOnClickListener { startUnifiedForensicScan() }
         }, matchWrap())
+        root.addView(secondaryButton("إدارة سجل المستلمين").apply {
+            setOnClickListener { if (ensureLicense()) showRecipientRegistryScreen() }
+        }, matchWrap())
 
         setContentView(scroll)
     }
@@ -824,7 +827,7 @@ private fun isActivityAlive(): Boolean {
     }
 
     private fun updateProcessing(percent: Int, message: String) {
-        runOnUiThread { processingBar?.progress = percent.coerceIn(0, 100); processingLabel?.text = message }
+        runOnUiThread { processingBar?.progress = percent.coerceIn(0, 100); val shown = percent.coerceIn(0, 100); processingLabel?.text = "$message\n$shown%" }
     }
 
     private fun endProcessing() {

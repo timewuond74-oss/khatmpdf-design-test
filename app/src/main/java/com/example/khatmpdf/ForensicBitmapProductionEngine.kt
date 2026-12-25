@@ -9,6 +9,9 @@ import android.graphics.Bitmap
 internal class ForensicBitmapProductionEngine {
     companion object { private const val EMBEDDING_STRENGTH = 24.0 }
 
+    // آخر لقطة فشل معها البحث الأعمى؛ نتيجته لا تعتمد على الصفحة المرجعية فلا داعي لتكراره
+    private var blindSearchFailedFor: java.lang.ref.WeakReference<Bitmap>? = null
+
     fun embedImage(source: Bitmap, recipientId: String, cancellation: ForensicCancellationToken, onProgress: (ForensicProgress) -> Unit = {}): Bitmap {
         onProgress(ForensicProgress(ForensicScanStage.PREPARING_INPUT, 5, detail = "تهيئة الصورة"))
         cancellation.throwIfCancelled()
@@ -75,9 +78,10 @@ internal class ForensicBitmapProductionEngine {
                 usedReference = synchronized != null
             }
 
-            if (synchronized == null) {
+            if (synchronized == null && blindSearchFailedFor?.get() !== screenshot) {
                 onProgress(ForensicProgress(ForensicScanStage.GEOMETRIC_SYNCHRONIZATION, 55, detail = "البحث الهرمي متعدد المقاييس عن شبكة DCT"))
                 synchronized = ForensicDctGeometrySynchronizer.synchronizeBlindMultiScale(raster, cancellation)
+                if (synchronized == null) blindSearchFailedFor = java.lang.ref.WeakReference(screenshot)
             }
 
             val elapsed = (System.nanoTime() - started) / 1_000_000L
