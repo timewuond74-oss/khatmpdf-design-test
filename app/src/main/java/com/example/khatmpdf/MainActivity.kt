@@ -69,6 +69,7 @@ class MainActivity : Activity() {
     private var pendingRecipientBackup: ByteArray? = null
     private val forensicBitmapEngine = ForensicBitmapProductionEngine()
     private var pendingScreenshotScan = false
+    private var activeScanToken: ForensicCancellationToken? = null
     private var processingDialog: AlertDialog? = null
     private var processingBar: ProgressBar? = null
     private var processingLabel: TextView? = null
@@ -812,7 +813,7 @@ private fun isActivityAlive(): Boolean {
         setColor(Color.WHITE); cornerRadius = dp(12).toFloat(); setStroke(dp(1), Color.rgb(205, 216, 232))
     }
 
-    private fun beginProcessing(message: String, title: String = "جارٍ إنشاء النسخة المحمية") {
+    private fun beginProcessing(message: String, title: String = "جارٍ إنشاء النسخة المحمية", token: ForensicCancellationToken? = null) {
         val label = TextView(this).apply { text = message; textSize = 14f; setTextColor(Color.rgb(35, 48, 72)); setPadding(dp(4), dp(4), dp(4), dp(12)) }
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0 }
         val body = LinearLayout(this).apply {
@@ -822,7 +823,10 @@ private fun isActivityAlive(): Boolean {
             addView(bar, matchWrap())
         }
         processingLabel = label; processingBar = bar
-        processingDialog = AlertDialog.Builder(this).setTitle(title).setView(body).setCancelable(false).create()
+        val builder = AlertDialog.Builder(this).setTitle(title).setView(body).setCancelable(false)
+        if (token != null) builder.setNegativeButton("إلغاء العملية") { _, _ -> token.cancel() }
+        activeScanToken = token
+        processingDialog = builder.create()
         processingDialog?.show()
     }
 
@@ -921,20 +925,21 @@ private fun isActivityAlive(): Boolean {
 
     private fun processForensicImageScan(uri: Uri, screenshotMode: Boolean, fallbackToScreenshot: Boolean = false) {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-        beginProcessing(if (screenshotMode) "جارٍ مزامنة لقطة الشاشة والبحث عن المعرف..." else "جارٍ فحص الصورة المحمية...", "فحص البصمة الجنائية")
+        val token = ForensicCancellationToken()
+        beginProcessing(if (screenshotMode) "جارٍ مزامنة لقطة الشاشة والبحث عن المعرف..." else "جارٍ فحص الصورة المحمية...", "فحص البصمة الجنائية", token)
         executor.execute {
             var bitmap: Bitmap? = null
             try {
                 bitmap = decodeImageBitmap(uri, imageProcessingMaxDimension())
                     ?: throw IllegalStateException("تعذر فك ترميز الصورة")
                 var result = if (screenshotMode) {
-                    forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken(), onProgress = { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) })
+                    forensicBitmapEngine.recoverScreenshot(bitmap!!, token, onProgress = { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) })
                 } else {
-                    forensicBitmapEngine.inspectImage(bitmap!!, ForensicCancellationToken()) { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) }
+                    forensicBitmapEngine.inspectImage(bitmap!!, token) { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) }
                 }
                 if (!screenshotMode && fallbackToScreenshot && result.status != ForensicScanStatus.MATCH) {
                     updateProcessing(45, "جارٍ تجربة المزامنة متعددة المقاييس للقطات الشاشة...")
-                    result = forensicBitmapEngine.recoverScreenshot(bitmap!!, ForensicCancellationToken(), onProgress = { p ->
+                    result = forensicBitmapEngine.recoverScreenshot(bitmap!!, token, exhaustive = false, onProgress = { p ->
                         updateProcessing(p.percent, p.detail ?: p.stage.name)
                     })
                 }
@@ -1315,6 +1320,7 @@ private fun isActivityAlive(): Boolean {
         previewRequest.incrementAndGet()
         imagePreviewRequest.incrementAndGet()
         CroppedComparisonManager.clearUiReferences()
+        activeScanToken?.cancel()
         executor.shutdownNow()
         previewExecutor.shutdownNow()
         processingDialog?.dismiss()

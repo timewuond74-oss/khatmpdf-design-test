@@ -7,9 +7,17 @@ package com.example.khatmpdf
  */
 internal object ForensicErrorCorrection {
     const val REPETITIONS = 7
+    /**
+     * أقصى عدد نسخ مصححة يُقبل معه التطابق (من 448). البيانات العشوائية تعطي نحو 154،
+     * وبدون هذا الحد قد ينتج البحث الواسع معرفاً خاطئاً يجتاز CRC-16 بالمصادفة.
+     */
+    const val MAX_CORRECTED_COPIES = 110
     private const val INTERLEAVE_MULTIPLIER = 5
 
     data class DecodeResult(val payload: ByteArray, val correctedCopies: Int, val weakBits: Int)
+
+    /** موضع النسخة رقم index داخل الإطار المشذَّر. */
+    fun interleavedPosition(index: Int, size: Int): Int = (index * interleaveMultiplier(size)) % size
 
     fun encode(payload: ByteArray): BooleanArray {
         require(payload.isNotEmpty()) { "Payload cannot be empty" }

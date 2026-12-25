@@ -139,45 +139,22 @@ internal class ForensicPdfProductionEngine(
         val renderer = PdfRenderer(referencePdf)
         try {
             require(renderer.pageCount > 0) { "ملف PDF المرجعي لا يحتوي على صفحات" }
-            var lastFailure: ForensicScanResult? = null
+            // يكفي عرض كل صفحة: بحث واحد يغطي جميع الصفحات بدلاً من تكراره لكل صفحة
+            val widths = linkedSetOf<Int>()
             for (index in 0 until renderer.pageCount) {
                 cancellation.throwIfCancelled()
                 val page = renderer.openPage(index)
-                var pageBitmap: Bitmap? = null
                 try {
-                    val scale = renderScale(page.width, page.height)
-                    pageBitmap = Bitmap.createBitmap(
-                        (page.width * scale).toInt().coerceAtLeast(8),
-                        (page.height * scale).toInt().coerceAtLeast(8),
-                        Bitmap.Config.ARGB_8888
-                    )
-                    pageBitmap!!.eraseColor(android.graphics.Color.WHITE)
-                    page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-
-                    val result = bitmapEngine.recoverScreenshot(
-                        screenshot = screenshot,
-                        cancellation = cancellation,
-                        onProgress = { p ->
-                            val percent = ((index + p.percent / 100.0) * 100 / renderer.pageCount).toInt().coerceIn(0, 99)
-                            onProgress(ForensicProgress(p.stage, percent, detail = "مقارنة بالصفحة ${index + 1}/${renderer.pageCount}: ${p.detail ?: ""}"))
-                        },
-                        referencePage = pageBitmap
-                    )
-                    if (result.status == ForensicScanStatus.MATCH) {
-                        onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "تم التطابق مع الصفحة ${index + 1}"))
-                        return result
-                    }
-                    lastFailure = result
+                    widths.add((page.width * renderScale(page.width, page.height)).toInt().coerceAtLeast(8))
                 } finally {
-                    pageBitmap?.recycle()
                     page.close()
                 }
             }
-            onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "اكتملت مقارنة جميع الصفحات"))
-            return lastFailure ?: ForensicScanResult(
-                status = ForensicScanStatus.INSUFFICIENT_EVIDENCE,
-                reason = "لم يتم العثور على تطابق في أي صفحة من صفحات PDF المرجعي.",
-                progressPercent = 100
+            return bitmapEngine.recoverScreenshot(
+                screenshot = screenshot,
+                cancellation = cancellation,
+                referenceWidths = widths.toIntArray(),
+                onProgress = onProgress
             )
         } finally {
             renderer.close()
