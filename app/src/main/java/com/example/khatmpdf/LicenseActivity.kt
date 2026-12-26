@@ -71,9 +71,12 @@ class LicenseActivity : Activity() {
             gravity = Gravity.CENTER
         }, matchWrap())
 
-        val statusText = state.message +
-            (if (state.expiresAt > 0L) "
-تاريخ الانتهاء: " + DateFormat.format("yyyy-MM-dd", state.expiresAt) else "")
+        val expiryPart = if (state.expiresAt > 0L) {
+            "\nتاريخ الانتهاء: " + DateFormat.format("yyyy-MM-dd", state.expiresAt)
+        } else {
+            ""
+        }
+        val statusText = state.message + expiryPart
 
         card.addView(TextView(this).apply {
             text = statusText
