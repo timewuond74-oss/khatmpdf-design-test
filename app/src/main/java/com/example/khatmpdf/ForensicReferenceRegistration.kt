@@ -112,14 +112,22 @@ internal object ForensicReferenceRegistration {
         cancellation: ForensicCancellationToken
     ): ForensicAlignment? {
         val pageRegion = pageRegion(shot)
-        val regions = listOfNotNull(Region(0.1f, 0.15f, 0.9f, 0.85f), pageRegion)
+        // أشرطة عليا ووسطى وسفلى: يقع أحدها داخل الصفحة حتى مع خلفية عارض فاتحة
+        val regions = listOfNotNull(
+            Region(0.1f, 0.15f, 0.9f, 0.85f),
+            Region(0.1f, 0.12f, 0.9f, 0.5f),
+            Region(0.1f, 0.3f, 0.9f, 0.7f),
+            Region(0.1f, 0.45f, 0.9f, 0.83f),
+            pageRegion
+        )
         val candidates = coarse(shot, page, regions, cancellation)
-        val region = pageRegion ?: regions[0]
-        val levels = intArrayOf(4, 2, 1).map { k ->
-            Level(k, shot.shrink(k), page.shrink(k), region)
-        }
+        val shots = intArrayOf(4, 2, 1).map { it to (shot.shrink(it) to page.shrink(it)) }
+        val cache = HashMap<Region, List<Level>>()
         var best: ForensicAlignment? = null
-        for (candidate in candidates) {
+        for ((candidate, region) in candidates) {
+            val levels = cache.getOrPut(region) {
+                shots.map { (k, images) -> Level(k, images.first, images.second, region) }
+            }
             for (firstStep in floatArrayOf(2f, 6f)) {
                 val refined = refine(candidate, levels, shot.width, shot.height, firstStep, cancellation)
                 if (best == null || refined.score > best.score) best = refined
@@ -169,7 +177,7 @@ internal object ForensicReferenceRegistration {
     private fun coarse(
         shot: ForensicLuma, page: ForensicLuma, regions: List<Region>,
         cancellation: ForensicCancellationToken
-    ): List<ForensicAlignment> {
+    ): List<Pair<ForensicAlignment, Region>> {
         val factor = COARSE_WIDTH.toFloat() / page.width
         val small = page.resize(COARSE_WIDTH, (page.height * factor).roundToInt())
         val stride = small.width + 1
@@ -190,18 +198,18 @@ internal object ForensicReferenceRegistration {
                     cancellation.throwIfCancelled()
                     val tw = (shot.width / scale * factor).roundToInt()
                     val th = (shot.height / scale * factor).roundToInt()
-                    val found = mutableListOf<ForensicAlignment>()
+                    val found = mutableListOf<Pair<ForensicAlignment, Region>>()
                     if (tw in 24..1024 && th in 24..2048) {
                         val template = shot.resize(tw, th)
                         for (region in regions) {
                             matchRegion(template, small, sums, squares, region, scale, factor, cancellation)
-                                ?.let { found.add(it) }
+                                ?.let { found.add(it to region) }
                         }
                     }
                     found
                 }
             }
-            return pool.invokeAll(tasks).flatMap { it.get() }.sortedByDescending { it.score }.take(5)
+            return pool.invokeAll(tasks).flatMap { it.get() }.sortedByDescending { it.first.score }.take(8)
         } catch (error: ExecutionException) {
             throw error.cause ?: error
         } finally {
@@ -295,20 +303,20 @@ internal object ForensicReferenceRegistration {
         }
 
         fun score(scale: Float, cx: Float, cy: Float, shotW: Int, shotH: Int): Float {
-            var sum = 0f
-            var squares = 0f
-            var dot = 0f
+            var sum = 0.0
+            var squares = 0.0
+            var dot = 0.0
             for (i in px.indices) {
                 val x = cx + ((px[i] + 0.5f) * k - shotW / 2f) / scale
                 val y = cy + ((py[i] + 0.5f) * k - shotH / 2f) / scale
-                val v = page.sample(x / k - 0.5f, y / k - 0.5f)
+                val v = page.sample(x / k - 0.5f, y / k - 0.5f).toDouble()
                 sum += v
                 squares += v * v
                 dot += values[i] * v
             }
             if (px.size < 100) return 0f
-            val variance = max(squares - sum * sum / px.size, 1f)
-            return dot / (norm * sqrt(variance) + 1e-6f)
+            val variance = max(squares - sum * sum / px.size, 1.0)
+            return (dot / (norm * sqrt(variance) + 1e-6)).toFloat()
         }
     }
 

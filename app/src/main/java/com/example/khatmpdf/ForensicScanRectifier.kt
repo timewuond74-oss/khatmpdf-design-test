@@ -207,17 +207,18 @@ internal object ForensicScanRectifier {
             val dv = (j - n) * step
             val sx = dxdu * du + dxdv * dv
             val sy = dydu * du + dydv * dv
-            var sum = 0f
-            var squares = 0f
-            var dot = 0f
+            // Double ضروري: في صور المسح البيضاء الساطعة تضيع دقة Float فتُطابق الرقع خطأً
+            var sum = 0.0
+            var squares = 0.0
+            var dot = 0.0
             for (k in template.indices) {
-                val value = shot.sample(px[k] + sx, py[k] + sy)
+                val value = shot.sample(px[k] + sx, py[k] + sy).toDouble()
                 sum += value
                 squares += value * value
                 dot += template[k] * value
             }
             val index = j * size + i
-            scores[index] = dot / (norm * sqrt(max(squares - sum * sum / template.size, 1f)))
+            scores[index] = (dot / (norm * sqrt(max(squares - sum * sum / template.size, 1.0)))).toFloat()
             if (scores[index] > scores[best]) best = index
         }
         val bi = best % size
