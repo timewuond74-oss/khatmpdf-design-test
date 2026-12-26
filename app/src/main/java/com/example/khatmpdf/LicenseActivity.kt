@@ -28,6 +28,13 @@ class LicenseActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         licenseStore = LicenseStore(this)
+
+        if (licenseStore.status().active) {
+            startActivity(Intent(this, LoginActivity::class.java))
+            finish()
+            return
+        }
+
         buildLicenseUI()
     }
 
@@ -65,17 +72,21 @@ class LicenseActivity : Activity() {
         }, matchWrap())
 
         val statusText = state.message +
-            (if (state.daysRemaining > 0) "\nالمدة المتبقية: ${state.daysRemaining} يوماً" else "") +
-            (if (state.expiresAt > 0L) "\nتاريخ الانتهاء: " + DateFormat.format("yyyy-MM-dd", state.expiresAt) else "")
+            (if (state.expiresAt > 0L) "
+تاريخ الانتهاء: " + DateFormat.format("yyyy-MM-dd", state.expiresAt) else "")
 
         card.addView(TextView(this).apply {
             text = statusText
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(if (state.active) Color.rgb(20, 125, 80) else Color.rgb(170, 65, 45))
+            setTextColor(Color.rgb(185, 28, 28))
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
-            setBackgroundColor(Color.rgb(248, 250, 252))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(254, 242, 242))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(254, 202, 202))
+            }
         }, matchWrap())
 
         card.addView(TextView(this).apply {
@@ -83,6 +94,7 @@ class LicenseActivity : Activity() {
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(55, 67, 88))
+            gravity = Gravity.CENTER
         }, matchWrap())
 
         card.addView(TextView(this).apply {
@@ -93,10 +105,13 @@ class LicenseActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(25, 45, 80))
             setPadding(dp(10), dp(12), dp(10), dp(12))
-            setBackgroundColor(Color.rgb(241, 245, 249))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(241, 245, 249))
+                cornerRadius = dp(12).toFloat()
+            }
         }, matchWrap())
 
-        card.addView(secondaryButton("نسخ معرّف الجهاز").apply {
+        card.addView(coloredButton("نسخ معرّف الجهاز", "#00BFFF", "#009ACD", "#007FA8").apply {
             setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("KhatmPDF Device ID", state.deviceId))
@@ -109,13 +124,14 @@ class LicenseActivity : Activity() {
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(55, 67, 88))
+            gravity = Gravity.CENTER
         }, matchWrap().apply { topMargin = dp(8) })
 
         val tokenInput = EditText(this).apply {
             hint = "الصق رمز الترخيص هنا..."
             minLines = 3
             maxLines = 5
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.CENTER
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 setColor(Color.rgb(248, 250, 252))
@@ -125,7 +141,7 @@ class LicenseActivity : Activity() {
         }
         card.addView(tokenInput, matchWrap())
 
-        card.addView(primaryButton("تفعيل الترخيص").apply {
+        card.addView(coloredButton("تفعيل الترخيص", "#32CD32", "#228B22", "#176B17").apply {
             setOnClickListener {
                 val token = tokenInput.text.toString().trim()
                 if (token.isBlank()) {
@@ -140,15 +156,6 @@ class LicenseActivity : Activity() {
             }
         }, matchWrap())
 
-        if (state.active) {
-            card.addView(secondaryButton("متابعة إلى تسجيل الدخول").apply {
-                setOnClickListener {
-                    startActivity(Intent(this@LicenseActivity, LoginActivity::class.java))
-                    finish()
-                }
-            }, matchWrap())
-        }
-
         root.addView(card, matchWrap())
         setContentView(scroll)
     }
@@ -159,7 +166,7 @@ class LicenseActivity : Activity() {
         bottomMargin = dp(10)
     }
 
-    private fun primaryButton(text: String) = Button(this).apply {
+    private fun coloredButton(text: String, topColor: String, bottomColor: String, strokeColor: String) = Button(this).apply {
         this.text = text
         textSize = 15f
         typeface = Typeface.DEFAULT_BOLD
@@ -167,24 +174,12 @@ class LicenseActivity : Activity() {
         setTextColor(Color.WHITE)
         background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.rgb(76, 142, 255), Color.rgb(25, 83, 205))
+            intArrayOf(Color.parseColor(topColor), Color.parseColor(bottomColor))
         ).apply {
             cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.parseColor(strokeColor))
         }
+        elevation = dp(3).toFloat()
         minHeight = dp(48)
-    }
-
-    private fun secondaryButton(text: String) = Button(this).apply {
-        this.text = text
-        textSize = 13f
-        typeface = Typeface.DEFAULT_BOLD
-        isAllCaps = false
-        setTextColor(Color.rgb(27, 42, 72))
-        background = GradientDrawable().apply {
-            setColor(Color.rgb(241, 245, 249))
-            cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), Color.rgb(203, 213, 225))
-        }
-        minHeight = dp(44)
     }
 }

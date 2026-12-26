@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -26,6 +27,10 @@ import android.widget.Toast
 class LoginActivity : Activity() {
 
     private lateinit var licenseStore: LicenseStore
+
+    companion object {
+        private const val REQ_RESTORE_BACKUP = 201
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,6 +125,7 @@ class LoginActivity : Activity() {
 
         val etUser = EditText(this).apply {
             hint = "اسم المستخدم"
+            gravity = Gravity.CENTER
             setSingleLine(true)
             textSize = 16f
             setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -129,6 +135,7 @@ class LoginActivity : Activity() {
 
         val etPass = EditText(this).apply {
             hint = "كلمة المرور"
+            gravity = Gravity.CENTER
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
             textSize = 16f
@@ -137,7 +144,7 @@ class LoginActivity : Activity() {
         }
         card.addView(etPass, matchWrap())
 
-        val btnLogin = primaryButton("دخول إلى النظام").apply {
+        val btnLogin = coloredButton("دخول إلى النظام", "#4C8EFF", "#1953CD", "#1649B4").apply {
             setOnClickListener {
                 if (!licenseStore.status().active) {
                     startActivity(Intent(this@LoginActivity, LicenseActivity::class.java))
@@ -156,21 +163,76 @@ class LoginActivity : Activity() {
         }
         card.addView(btnLogin, matchWrap().apply { topMargin = dp(10) })
 
-        val btnChange = secondaryButton("تغيير اسم المستخدم وكلمة المرور").apply {
+        val btnChange = coloredButton("تغيير اسم المستخدم وكلمة المرور", "#00BFFF", "#009ACD", "#007FA8").apply {
             setOnClickListener { showChangeCredentialsDialog(prefs) }
         }
         card.addView(btnChange, matchWrap())
 
-        val btnLicense = secondaryButton("إدارة الترخيص / إدخال رمز تفعيل").apply {
+        val btnRestore = coloredButton("استعادة نسخة احتياطية", "#32CD32", "#228B22", "#176B17").apply {
             setOnClickListener {
-                startActivity(Intent(this@LoginActivity, LicenseActivity::class.java))
-                finish()
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_RESTORE_BACKUP)
             }
         }
-        card.addView(btnLicense, matchWrap())
+        card.addView(btnRestore, matchWrap())
 
         root.addView(card, matchWrap())
         setContentView(scroll)
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_RESTORE_BACKUP && resultCode == RESULT_OK) {
+            data?.data?.let { handleRestoreFile(it) }
+        }
+    }
+
+    private fun handleRestoreFile(uri: Uri) {
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("تعذر قراءة ملف النسخة الاحتياطية")
+            val text = String(bytes, Charsets.UTF_8).trim()
+
+            if (text.startsWith("{")) {
+                val count = AutoBackupManager.restoreFullBackupJson(this, text)
+                Toast.makeText(this, "تمت استعادة النسخة بنجاح ($count مستلم) وتحديث بيانات الدخول", Toast.LENGTH_LONG).show()
+                return
+            }
+
+            val passInput = EditText(this).apply {
+                hint = "كلمة مرور النسخة الاحتياطية"
+                gravity = Gravity.CENTER
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setSingleLine(true)
+            }
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(10), dp(20), dp(4))
+                addView(passInput, matchWrap())
+            }
+            AlertDialog.Builder(this)
+                .setTitle("فك تشفير النسخة الاحتياطية")
+                .setView(box)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("استعادة") { _, _ ->
+                    try {
+                        val plain = RecipientBackupCrypto.decrypt(bytes, passInput.text.toString().toCharArray())
+                        val count = AutoBackupManager.restoreFullBackupJson(this, String(plain, Charsets.UTF_8))
+                        Toast.makeText(this, "تمت استعادة $count مستلماً بنجاح", Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(this, e.localizedMessage ?: "كلمة المرور غير صحيحة", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .show()
+        } catch (e: Exception) {
+            Toast.makeText(this, e.localizedMessage ?: "ملف النسخة الاحتياطية غير صالح", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showChangeCredentialsDialog(prefs: android.content.SharedPreferences) {
@@ -181,15 +243,18 @@ class LoginActivity : Activity() {
         }
         val oldPassEt = EditText(this).apply {
             hint = "كلمة المرور الحالية"
+            gravity = Gravity.CENTER
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
         val newUserEt = EditText(this).apply {
             hint = "اسم المستخدم الجديد"
+            gravity = Gravity.CENTER
             setSingleLine(true)
         }
         val newPassEt = EditText(this).apply {
             hint = "كلمة المرور الجديدة"
+            gravity = Gravity.CENTER
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
@@ -229,32 +294,20 @@ class LoginActivity : Activity() {
         setStroke(dp(1), Color.rgb(203, 213, 225))
     }
 
-    private fun primaryButton(text: String) = Button(this).apply {
+    private fun coloredButton(text: String, topColor: String, bottomColor: String, strokeColor: String) = Button(this).apply {
         this.text = text
-        textSize = 15f
+        textSize = 14f
         typeface = Typeface.DEFAULT_BOLD
         isAllCaps = false
         setTextColor(Color.WHITE)
         background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.rgb(76, 142, 255), Color.rgb(25, 83, 205))
+            intArrayOf(Color.parseColor(topColor), Color.parseColor(bottomColor))
         ).apply {
             cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.parseColor(strokeColor))
         }
+        elevation = dp(3).toFloat()
         minHeight = dp(48)
-    }
-
-    private fun secondaryButton(text: String) = Button(this).apply {
-        this.text = text
-        textSize = 13f
-        typeface = Typeface.DEFAULT_BOLD
-        isAllCaps = false
-        setTextColor(Color.rgb(27, 42, 72))
-        background = GradientDrawable().apply {
-            setColor(Color.rgb(241, 245, 249))
-            cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), Color.rgb(203, 213, 225))
-        }
-        minHeight = dp(44)
     }
 }

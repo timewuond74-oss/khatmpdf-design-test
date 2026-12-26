@@ -2,12 +2,12 @@ package com.example.khatmpdf
 
 import android.app.Activity
 import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
-import android.content.pm.PackageManager
 import android.widget.Toast
 import java.io.File
 import java.io.FileOutputStream
@@ -20,6 +20,7 @@ class SaveToPhoneActivity : Activity() {
         const val EXTRA_MIME = "save_mime"
         const val EXTRA_SUBFOLDER = "save_subfolder"
         private const val STORAGE_PERMISSION_REQUEST = 701
+        private const val ROOT_FOLDER_NAME = "حماية الصور والمستندات"
     }
 
     private var sources: ArrayList<Uri> = arrayListOf()
@@ -74,14 +75,14 @@ class SaveToPhoneActivity : Activity() {
                     val dot = requestedName.lastIndexOf('.')
                     val base = if (dot > 0) requestedName.substring(0, dot) else requestedName
                     val extension = if (dot > 0) requestedName.substring(dot) else ""
-                    val root = File(Environment.getExternalStorageDirectory(), "أرشيف نظام الحماية")
+                    val root = File(Environment.getExternalStorageDirectory(), ROOT_FOLDER_NAME)
                     val folder = File(root, subfolder)
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                         if (!folder.exists() && !folder.mkdirs()) {
-                            throw IllegalStateException("تعذر إنشاء مجلد أرشيف نظام الحماية")
+                            throw IllegalStateException("تعذر إنشاء مجلد $ROOT_FOLDER_NAME")
                         }
                     }
-                    val relativePath = "أرشيف نظام الحماية/$subfolder/"
+                    val relativePath = "$ROOT_FOLDER_NAME/$subfolder/"
                     var outputName = requestedName
                     var collision = 1
                     while (outputName in reservedNames || if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -98,7 +99,7 @@ class SaveToPhoneActivity : Activity() {
                         val values = ContentValues().apply {
                             put(MediaStore.MediaColumns.DISPLAY_NAME, outputName)
                             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                            put(MediaStore.MediaColumns.RELATIVE_PATH, "أرشيف نظام الحماية/" + subfolder + "/")
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, "$ROOT_FOLDER_NAME/$subfolder/")
                             put(MediaStore.MediaColumns.IS_PENDING, 1)
                         }
                         val collection = MediaStore.Files.getContentUri("external")
@@ -120,8 +121,6 @@ class SaveToPhoneActivity : Activity() {
                             throw error
                         }
                     } else {
-                        val root = File(Environment.getExternalStorageDirectory(), "أرشيف نظام الحماية")
-                        val folder = File(root, subfolder)
                         val target = File(folder, outputName)
                         contentResolver.openInputStream(sources[index])?.use { input ->
                             FileOutputStream(target).use { output -> input.copyTo(output) }
@@ -133,7 +132,12 @@ class SaveToPhoneActivity : Activity() {
                 }
             }
             runOnUiThread {
-                toast(if (saved == sources.size) "تم حفظ $saved ملفاً بنجاح في الذاكرة الداخلية/أرشيف نظام الحماية/$subfolder" else "تم حفظ $saved من ${sources.size} ملفات في أرشيف نظام الحماية/$subfolder. ${lastError ?: "تعذر حفظ بعض الملفات"}")
+                toast(
+                    if (saved == sources.size)
+                        "تم حفظ $saved ملفاً بنجاح في الذاكرة الداخلية/$ROOT_FOLDER_NAME/$subfolder"
+                    else
+                        "تم حفظ $saved من ${sources.size} ملفات في $ROOT_FOLDER_NAME/$subfolder. ${lastError ?: "تعذر حفظ بعض الملفات"}"
+                )
                 finish()
             }
         }.start()
