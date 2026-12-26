@@ -139,70 +139,110 @@ internal class ForensicPdfProductionEngine(
         val renderer = PdfRenderer(referencePdf)
         try {
             require(renderer.pageCount > 0) { "ملف PDF المرجعي لا يحتوي على صفحات" }
-            val started = System.nanoTime()
-            fun elapsed() = (System.nanoTime() - started) / 1_000_000L
-            val shot = ForensicLuma.from(with(bitmapEngine) { screenshot.toForensicRaster() })
-            val widths = linkedSetOf<Int>()
-            val alignments = mutableListOf<Pair<Int, ForensicAlignment>>()
-
-            fun matched(index: Int, found: ForensicDctSynchronizationResult) = ForensicScanResult(
-                status = ForensicScanStatus.MATCH,
-                recipientId = found.verifiedRecipient.recipientId,
-                reason = "تم العثور على المعرف بمطابقة اللقطة مع الصفحة ${index + 1}.",
-                progressPercent = 100,
-                elapsedMillis = elapsed(),
-                finalStage = ForensicScanStage.FINALIZING,
-                evidence = ForensicEvidenceSummary(
-                    candidateRegionCount = found.extraction.blocksUsed,
-                    usableRegionCount = found.extraction.blocksUsed,
-                    crcVerified = true,
-                    diagnostic = "مقياس=${"%.3f".format(found.geometry.scaleFactor)}"
-                )
-            )
-
-            for (index in 0 until renderer.pageCount) {
-                cancellation.throwIfCancelled()
-                onProgress(ForensicProgress(
-                    ForensicScanStage.LOCALIZATION,
-                    5 + index * 85 / renderer.pageCount,
-                    detail = "تحديد موقع اللقطة في الصفحة ${index + 1} من ${renderer.pageCount}"
-                ))
-                val page = renderPage(renderer, index)
-                widths.add(page.width)
-                val alignment = ForensicReferenceRegistration.align(shot, page, cancellation) ?: continue
-                alignments.add(index to alignment)
-                if (alignment.score >= ForensicReferenceRegistration.CONFIDENT_SCORE) {
-                    ForensicReferenceRegistration.extract(shot, page, alignment, cancellation)
-                        ?.let { return matched(index, it) }
-                }
+            return recoverAgainstPages(screenshot, renderer.pageCount, cancellation, onProgress) {
+                renderPage(renderer, it)
             }
-
-            val best = alignments.maxByOrNull { it.second.score }
-            if (best != null && best.second.score >= ForensicReferenceRegistration.CONFIDENT_SCORE) {
-                // الموقع معروف بدقة، فلا فائدة من مسح المقاييس
-                return ForensicScanResult(
-                    status = ForensicScanStatus.INSUFFICIENT_EVIDENCE,
-                    reason = "طابقت اللقطة الصفحة ${best.first + 1}، لكن البصمة ضعيفة جداً ولا يمكن التحقق منها (تصغير أو ضغط شديد، أو جزء صغير من الصفحة).",
-                    progressPercent = 100,
-                    elapsedMillis = elapsed(),
-                    finalStage = ForensicScanStage.FINALIZING
-                )
-            }
-
-            // تعذر تحديد الموقع: تجربة سريعة للمقاييس الأرجح فقط
-            val fallback = bitmapEngine.recoverScreenshot(
-                screenshot = screenshot,
-                cancellation = cancellation,
-                referenceWidths = widths.toIntArray(),
-                exhaustive = false,
-                onProgress = onProgress
-            )
-            return if (fallback.status == ForensicScanStatus.INSUFFICIENT_EVIDENCE) {
-                fallback.copy(reason = "تعذر تحديد موقع اللقطة في أي صفحة من ملف PDF المرفق. تأكد أنه الملف الصحيح وأن اللقطة غير مقلوبة أو مائلة وتحتوي جزءاً أكبر من الصفحة.")
-            } else fallback
         } finally {
             renderer.close()
         }
+    }
+
+    /** المرجع صورة محمية: تُمرَّر بأبعادها الكاملة دون تصغير. */
+    fun recoverScreenshotAgainstImage(
+        screenshot: Bitmap,
+        reference: Bitmap,
+        cancellation: ForensicCancellationToken,
+        onProgress: (ForensicProgress) -> Unit = {}
+    ): ForensicScanResult {
+        val page = ForensicLuma.from(with(bitmapEngine) { reference.toForensicRaster() })
+        return recoverAgainstPages(screenshot, 1, cancellation, onProgress) { page }
+    }
+
+    private fun recoverAgainstPages(
+        screenshot: Bitmap,
+        pageCount: Int,
+        cancellation: ForensicCancellationToken,
+        onProgress: (ForensicProgress) -> Unit,
+        loadPage: (Int) -> ForensicLuma
+    ): ForensicScanResult {
+        val started = System.nanoTime()
+        fun elapsed() = (System.nanoTime() - started) / 1_000_000L
+        var shot = ForensicLuma.from(with(bitmapEngine) { screenshot.toForensicRaster() })
+        val widths = linkedSetOf<Int>()
+        val alignments = mutableListOf<Pair<Int, ForensicAlignment>>()
+
+        fun matched(index: Int, found: ForensicDctSynchronizationResult) = ForensicScanResult(
+            status = ForensicScanStatus.MATCH,
+            recipientId = found.verifiedRecipient.recipientId,
+            reason = "تم العثور على المعرف بمطابقة اللقطة مع الصفحة ${index + 1}.",
+            progressPercent = 100,
+            elapsedMillis = elapsed(),
+            finalStage = ForensicScanStage.FINALIZING,
+            evidence = ForensicEvidenceSummary(
+                candidateRegionCount = found.extraction.blocksUsed,
+                usableRegionCount = found.extraction.blocksUsed,
+                crcVerified = true,
+                diagnostic = "مقياس=${"%.3f".format(found.geometry.scaleFactor)}"
+            )
+        )
+
+        for (index in 0 until pageCount) {
+            cancellation.throwIfCancelled()
+            onProgress(ForensicProgress(
+                ForensicScanStage.LOCALIZATION,
+                5 + index * 60 / pageCount,
+                detail = "تحديد موقع اللقطة في الصفحة ${index + 1} من $pageCount"
+            ))
+            val page = loadPage(index)
+            if (index == 0 && shot.width > page.width * 1.6f) {
+                val width = (page.width * 1.2f).toInt()
+                shot = shot.resize(width, (shot.height.toFloat() * width / shot.width).toInt())
+            }
+            widths.add(page.width)
+            val alignment = ForensicReferenceRegistration.align(shot, page, cancellation) ?: continue
+            alignments.add(index to alignment)
+            if (alignment.score >= ForensicReferenceRegistration.CONFIDENT_SCORE) {
+                ForensicReferenceRegistration.extract(shot, page, alignment, cancellation)
+                    ?.let { return matched(index, it) }
+            }
+        }
+
+        // الصور الممسوحة ضوئياً: ميل ومنظور وانحناء يحتاج إلى تقويم
+        val likely = alignments.sortedByDescending { it.second.score }.take(3).map { it.first }
+        likely.forEachIndexed { order, index ->
+        cancellation.throwIfCancelled()
+        onProgress(ForensicProgress(
+            ForensicScanStage.GEOMETRIC_SYNCHRONIZATION,
+            65 + order * 30 / likely.size,
+            detail = "تقويم الميل والمنظور للصفحة ${index + 1}"
+        ))
+        ForensicScanRectifier.extract(shot, loadPage(index), cancellation)
+            ?.let { return matched(index, it) }
+        }
+
+        val best = alignments.maxByOrNull { it.second.score }
+        if (best != null && best.second.score >= ForensicReferenceRegistration.CONFIDENT_SCORE) {
+            // الموقع معروف بدقة، فلا فائدة من مسح المقاييس
+            return ForensicScanResult(
+                status = ForensicScanStatus.INSUFFICIENT_EVIDENCE,
+                reason = "طابقت اللقطة الصفحة ${best.first + 1}، لكن البصمة ضعيفة جداً ولا يمكن التحقق منها (تصغير أو ضغط شديد، أو جزء صغير من الصفحة، أو مسح بوضع الأبيض والأسود؛ استخدم المسح الملون أو الرمادي).",
+                progressPercent = 100,
+                elapsedMillis = elapsed(),
+                finalStage = ForensicScanStage.FINALIZING
+            )
+        }
+
+        // تعذر تحديد الموقع: تجربة سريعة للمقاييس الأرجح فقط
+        val fallback = bitmapEngine.recoverScreenshot(
+            screenshot = screenshot,
+            cancellation = cancellation,
+            referenceWidths = widths.toIntArray(),
+            exhaustive = false,
+            onProgress = onProgress
+        )
+        return if (fallback.status == ForensicScanStatus.INSUFFICIENT_EVIDENCE) {
+            fallback.copy(reason = "تعذر تحديد موقع اللقطة في الملف المرجعي المرفق. تأكد أنه الملف الصحيح وأن اللقطة غير مقلوبة أو مائلة وتحتوي جزءاً أكبر من الصفحة.")
+        } else fallback
     }
 
     private fun renderPage(renderer: PdfRenderer, index: Int): ForensicLuma {

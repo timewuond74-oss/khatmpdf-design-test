@@ -67,7 +67,7 @@ internal object CroppedComparisonManager {
                     activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 } catch (_: Exception) {}
                 val name = queryName(activity, uri) ?: "protected.pdf"
-                refPdfLabel?.text = "ملف PDF المرجعي: $name"
+                refPdfLabel?.text = "الملف المرجعي: $name"
                 true
             }
             REQ_PICK_CROPPED_SHOT -> {
@@ -147,21 +147,22 @@ internal object CroppedComparisonManager {
         scroll.addView(content)
 
         content.addView(title("استخراج العلامة من لقطة شاشة مقصوصة"))
-        content.addView(label("ارفع اللقطة المقصوصة، وأرفق ملف PDF المحمي الأصلي لمقارنة اللقطة به وتحديد موقع القص والمقياس بدقة."))
+        content.addView(label("ارفع اللقطة المقصوصة، وأرفق الملف المحمي الأصلي لمقارنة اللقطة به وتحديد موقع القص والمقياس بدقة."))
 
-        content.addView(colorBtn("اختيار ملف PDF المحمي", "#EF5350", "#C62828", "#A51F1F").apply {
+        content.addView(colorBtn("اختيار الملف المحمي (PDF أو صورة)", "#EF5350", "#C62828", "#A51F1F").apply {
             setOnClickListener {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/pdf"
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "image/*"))
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                 }
                 @Suppress("DEPRECATION")
                 activity.startActivityForResult(intent, REQ_PICK_REF_PDF)
             }
         }, matchWrap())
-        refPdfLabel = label("ملف PDF المرجعي: لم يتم الاختيار (سيتم الفحص المباشر)")
-        refPdfUri?.let { refPdfLabel?.text = "ملف PDF المرجعي: ${queryName(activity, it) ?: "protected.pdf"}" }
+        refPdfLabel = label("الملف المرجعي: لم يتم الاختيار (سيتم الفحص المباشر)")
+        refPdfUri?.let { refPdfLabel?.text = "الملف المرجعي: ${queryName(activity, it) ?: "protected.pdf"}" }
         content.addView(refPdfLabel)
 
         content.addView(colorBtn("اختيار صورة اللقطة المقصوصة", "#3D8BFF", "#1958CD", "#164AB4").apply {
@@ -274,23 +275,37 @@ internal object CroppedComparisonManager {
 
                 val bitmapEngine = ForensicBitmapProductionEngine()
 
-                val scanResult: ForensicScanResult = if (currentRefUri != null) {
-                    val pfd = activity.contentResolver.openFileDescriptor(currentRefUri, "r")
-                        ?: throw IllegalStateException("تعذر فتح ملف PDF المرجعي")
-                    pfd.use { descriptor ->
-                        ForensicPdfProductionEngine(bitmapEngine).recoverScreenshotAgainstPdf(
-                            screenshot = shotBitmap!!,
-                            referencePdf = descriptor,
-                            cancellation = token,
-                            onProgress = { p -> updateProgress(p.percent, p.detail ?: p.stage.name) }
-                        )
-                    }
-                } else {
-                    bitmapEngine.recoverScreenshot(
+                val pdfEngine = ForensicPdfProductionEngine(bitmapEngine)
+                val onProgress: (ForensicProgress) -> Unit = { p ->
+                    updateProgress(p.percent, p.detail ?: p.stage.name)
+                }
+                val scanResult: ForensicScanResult = when {
+                    currentRefUri == null -> bitmapEngine.recoverScreenshot(
                         screenshot = shotBitmap!!,
                         cancellation = token,
-                        onProgress = { p -> updateProgress(p.percent, p.detail ?: p.stage.name) }
+                        onProgress = onProgress
                     )
+                    activity.contentResolver.getType(currentRefUri)?.startsWith("image/") == true -> {
+                        val reference = decodeBitmap(activity, currentRefUri, 4800)
+                            ?: throw IllegalStateException("تعذر فتح الصورة المرجعية")
+                        try {
+                            pdfEngine.recoverScreenshotAgainstImage(shotBitmap!!, reference, token, onProgress)
+                        } finally {
+                            reference.recycle()
+                        }
+                    }
+                    else -> {
+                        val pfd = activity.contentResolver.openFileDescriptor(currentRefUri, "r")
+                            ?: throw IllegalStateException("تعذر فتح الملف المرجعي")
+                        pfd.use { descriptor ->
+                            pdfEngine.recoverScreenshotAgainstPdf(
+                                screenshot = shotBitmap!!,
+                                referencePdf = descriptor,
+                                cancellation = token,
+                                onProgress = onProgress
+                            )
+                        }
+                    }
                 }
 
                 val recipient = scanResult.recipientId?.let { ForensicRecipientRegistry(activity).findById(it) }
@@ -311,7 +326,7 @@ internal object CroppedComparisonManager {
                     val message = if (scanResult.status == ForensicScanStatus.MATCH) {
                         "المعرف: ${scanResult.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
                     } else {
-                        val tip = if (currentRefUri == null) "\n\nنصيحة: أرفق ملف PDF المحمي ثم أعد الفحص." else ""
+                        val tip = if (currentRefUri == null) "\n\nنصيحة: أرفق الملف المحمي ثم أعد الفحص." else ""
                         "سبب الفشل: ${scanResult.reason ?: "غير معروف"}$tip"
                     }
 
