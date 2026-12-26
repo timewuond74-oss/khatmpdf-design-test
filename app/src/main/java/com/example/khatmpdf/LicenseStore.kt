@@ -1,41 +1,47 @@
 package com.example.khatmpdf
 
-import android.content.Context
-import android.util.Base64
-import android.provider.Settings
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
-import android.os.Build
-import java.security.MessageDigest
+import android.provider.Settings
+import android.util.Base64
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.json.JSONObject
 import java.security.KeyFactory
+import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
 import kotlin.math.ceil
 
 class LicenseStore(private val context: Context) {
-    data class Status(val active: Boolean, val licensed: Boolean, val daysRemaining: Int, val deviceId: String, val message: String, val expiresAt: Long)
+    data class Status(
+        val active: Boolean,
+        val licensed: Boolean,
+        val daysRemaining: Int,
+        val deviceId: String,
+        val message: String,
+        val expiresAt: Long
+    )
 
     private val prefs = context.getSharedPreferences("khatmpdf_license_v1", Context.MODE_PRIVATE)
     private val dayMs = 24L * 60L * 60L * 1000L
     private val publicKeyText = "MCowBQYDK2VwAyEAQCm4muQGDbwbZjepKddH+sW4oxBQ3vR0Qo2Ao8UimBs="
-
-    // Use the Bouncy Castle instance bundled with this app directly. Android 10
-    // may already register an older provider named "BC", which does not support
-    // Ed25519. Avoid relying on the globally registered provider by name.
     private val cryptoProvider = BouncyCastleProvider()
 
     fun deviceId(): String {
         var id = prefs.getString("device_id", null)
         if (id.isNullOrBlank()) {
             val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            val appSalt = "HumanForceApp:com.humanforce.app"
             id = if (!androidId.isNullOrBlank()) {
-                MessageDigest.getInstance("SHA-256").digest(androidId.toByteArray(Charsets.UTF_8))
+                val rawSeed = "$appSalt:$androidId"
+                MessageDigest.getInstance("SHA-256").digest(rawSeed.toByteArray(Charsets.UTF_8))
                     .take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-            } else UUID.randomUUID().toString()
+            } else {
+                UUID.randomUUID().toString()
+            }
             prefs.edit().putString("device_id", id).apply()
         }
         return id
@@ -48,11 +54,22 @@ class LicenseStore(private val context: Context) {
         if (lastSeen > 0L && now + 5 * 60 * 1000L < lastSeen) {
             prefs.edit().putBoolean("clock_rollback", true).apply()
         }
-        if (now > lastSeen) prefs.edit().putLong("last_seen", now).apply()
-        if (!prefs.contains("trial_started")) prefs.edit().putLong("trial_started", now).apply()
+        if (now > lastSeen) {
+            prefs.edit().putLong("last_seen", now).apply()
+        }
+        if (!prefs.contains("trial_started")) {
+            prefs.edit().putLong("trial_started", now).apply()
+        }
         val id = deviceId()
         if (prefs.getBoolean("clock_rollback", false)) {
-            return Status(false, false, 0, id, "تم رصد رجوع ساعة الهاتف إلى وقت سابق. يلزم ضبط الساعة الصحيحة.", 0L)
+            return Status(
+                false,
+                false,
+                0,
+                id,
+                "تم رصد رجوع ساعة الهاتف إلى وقت سابق. يلزم ضبط الساعة الصحيحة.",
+                0L
+            )
         }
         val token = prefs.getString("license_token", null)
         var savedLicenseExpiry = 0L
@@ -62,17 +79,38 @@ class LicenseStore(private val context: Context) {
                 savedLicenseExpiry = expiry
                 if (expiry > now) {
                     scheduleReminders(expiry)
-                    return Status(true, true, ceil((expiry - now).toDouble() / dayMs).toInt(), id, "الترخيص مفعل", expiry)
+                    return Status(
+                        true,
+                        true,
+                        ceil((expiry - now).toDouble() / dayMs).toInt(),
+                        id,
+                        "الترخيص مفعل",
+                        expiry
+                    )
                 }
             }
         }
         val start = prefs.getLong("trial_started", now)
-        val expiry = start + 15L * dayMs
+        val expiry = start + 7L * dayMs
         if (now < expiry) {
             scheduleReminders(expiry)
-            return Status(true, false, ceil((expiry - now).toDouble() / dayMs).toInt(), id, "الفترة المجانية", expiry)
+            return Status(
+                true,
+                false,
+                ceil((expiry - now).toDouble() / dayMs).toInt(),
+                id,
+                "الفترة المجانية",
+                expiry
+            )
         }
-        return Status(false, false, 0, id, "انتهت الفترة المجانية. أدخل رمز ترخيص أو تجديد.", if (savedLicenseExpiry > 0L) savedLicenseExpiry else expiry)
+        return Status(
+            false,
+            false,
+            0,
+            id,
+            "انتهت الفترة المجانية. أدخل رمز ترخيص أو تجديد.",
+            if (savedLicenseExpiry > 0L) savedLicenseExpiry else expiry
+        )
     }
 
     @Synchronized
@@ -80,22 +118,37 @@ class LicenseStore(private val context: Context) {
         val id = deviceId()
         val expiry = verifyToken(token.trim(), id) ?: return false
         if (expiry <= System.currentTimeMillis()) return false
-        prefs.edit().putString("license_token", token.trim()).putBoolean("clock_rollback", false).putLong("last_seen", System.currentTimeMillis()).apply()
+        prefs.edit()
+            .putString("license_token", token.trim())
+            .putBoolean("clock_rollback", false)
+            .putLong("last_seen", System.currentTimeMillis())
+            .apply()
         scheduleReminders(expiry)
         return true
     }
 
     private fun scheduleReminders(expiresAt: Long) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val now = System.currentTimeMillis()
-        for (days in listOf(7, 3, 1)) {
-            val intent = Intent(context, LicenseReminderReceiver::class.java).putExtra("days", days)
-            val pending = PendingIntent.getBroadcast(context, 700 + days, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            alarmManager.cancel(pending)
-            val triggerAt = expiresAt - days * dayMs
-            if (triggerAt > now) alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val now = System.currentTimeMillis()
+            for (days in listOf(7, 3, 1)) {
+                val intent = Intent(context, LicenseReminderReceiver::class.java).putExtra("days", days)
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    700 + days,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                alarmManager.cancel(pending)
+                val triggerAt = expiresAt - days * dayMs
+                if (triggerAt > now) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+                }
+            }
+        } catch (_: Exception) {
         }
     }
+
     private fun verifyToken(token: String, expectedDeviceId: String): Long? {
         return try {
             val envelopeBytes = Base64.decode(token, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
