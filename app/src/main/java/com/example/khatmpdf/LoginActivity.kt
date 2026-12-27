@@ -8,7 +8,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -79,27 +82,35 @@ class LoginActivity : Activity() {
         }
         scroll.addView(root)
 
-        // دون بطاقة بيضاء: العناصر مباشرة على خلفية الشاشة
+        // العناصر مباشرة على خلفية الشاشة دون بطاقة أو إطار
         val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         card.addView(ImageView(this).apply {
             setImageResource(R.drawable.login_brand)
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(230), dp(230)).apply {
-            gravity = Gravity.CENTER
-            bottomMargin = dp(12)
+        }, LinearLayout.LayoutParams(dp(190), dp(190)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(16)
         })
 
         card.addView(TextView(this).apply {
-            text = "تسجيل الدخول"
-            textSize = 22f
+            text = "حماية الصور والمستندات"
+            textSize = 26f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(16, 27, 53))
+            setTextColor(Color.rgb(16, 41, 66))
+            gravity = Gravity.CENTER
+        }, matchWrap().apply { bottomMargin = dp(2) })
+
+        card.addView(TextView(this).apply {
+            text = "Ameen Alkazme"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(30, 95, 145))
             gravity = Gravity.CENTER
         }, matchWrap())
 
         val banner = TextView(this).apply {
-            textSize = 14f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -115,28 +126,15 @@ class LoginActivity : Activity() {
         }
         card.addView(banner, matchWrap())
 
-        val etUser = EditText(this).apply {
-            hint = "اسم المستخدم"
-            gravity = Gravity.CENTER
-            setSingleLine(true)
-            textSize = 16f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = inputBg()
-        }
-        card.addView(etUser, matchWrap().apply { topMargin = dp(10) })
+        val etUser = loginField("اسم المستخدم", R.drawable.ic_person)
+        card.addView(etUser, matchWrap().apply { topMargin = dp(10); bottomMargin = dp(14) })
 
-        val etPass = EditText(this).apply {
-            hint = "كلمة المرور"
-            gravity = Gravity.CENTER
+        val etPass = loginField("كلمة المرور", R.drawable.ic_lock).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-            textSize = 16f
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = inputBg()
         }
         card.addView(etPass, matchWrap())
 
-        val btnLogin = coloredButton("دخول إلى النظام", "#4C8EFF", "#1953CD", "#1649B4").apply {
+        val btnLogin = coloredButton("تسجيل الدخول", "#2F74F5", "#1953CD", "#1243A6").apply {
             setOnClickListener {
                 if (!licenseStore.status().active) {
                     startActivity(Intent(this@LoginActivity, LicenseActivity::class.java))
@@ -153,14 +151,14 @@ class LoginActivity : Activity() {
                 }
             }
         }
-        card.addView(btnLogin, matchWrap().apply { topMargin = dp(10) })
+        card.addView(btnLogin, matchWrap().apply { topMargin = dp(16) })
 
-        val btnChange = coloredButton("تغيير اسم المستخدم وكلمة المرور", "#00BFFF", "#009ACD", "#007FA8").apply {
+        val btnChange = coloredButton("تغيير اسم المستخدم وكلمة المرور", "#2F74F5", "#1953CD", "#1243A6").apply {
             setOnClickListener { showChangeCredentialsDialog(prefs) }
         }
         card.addView(btnChange, matchWrap())
 
-        val btnRestore = coloredButton("استعادة نسخة احتياطية", "#32CD32", "#228B22", "#176B17").apply {
+        val btnRestore = coloredButton("استعادة نسخة احتياطية", "#34A866", "#21784A", "#175A37").apply {
             setOnClickListener {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -172,13 +170,6 @@ class LoginActivity : Activity() {
             }
         }
         card.addView(btnRestore, matchWrap())
-
-        val btnRenew = coloredButton("تجديد الترخيص", "#F5A524", "#D97706", "#B45309").apply {
-            setOnClickListener {
-                startActivity(Intent(this@LoginActivity, LicenseActivity::class.java).putExtra(LicenseActivity.EXTRA_RENEW, true))
-            }
-        }
-        card.addView(btnRenew, matchWrap())
 
         root.addView(card, matchWrap())
         setContentView(scroll)
@@ -287,26 +278,51 @@ class LoginActivity : Activity() {
         bottomMargin = dp(10)
     }
 
-    private fun inputBg() = GradientDrawable().apply {
-        setColor(Color.rgb(248, 250, 252))
-        cornerRadius = dp(12).toFloat()
-        setStroke(dp(1), Color.rgb(203, 213, 225))
+    private fun fieldShape(stroke: Int) = GradientDrawable().apply {
+        setColor(Color.WHITE)
+        cornerRadius = dp(16).toFloat()
+        setStroke(dp(2), stroke)
     }
 
-    private fun coloredButton(text: String, topColor: String, bottomColor: String, strokeColor: String) = Button(this).apply {
+    private fun loginField(hintText: String, iconRes: Int) = EditText(this).apply {
+        hint = hintText
+        gravity = Gravity.CENTER
+        setSingleLine(true)
+        textSize = 17f
+        minHeight = dp(52)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), fieldShape(Color.rgb(29, 78, 216)))
+            addState(intArrayOf(), fieldShape(Color.rgb(100, 116, 139)))
+        }
+        // الأيقونة في بداية الحقل (يمين)، ومساحة مماثلة في نهايته ليبقى النص في الوسط
+        val icon = getDrawable(iconRes)?.apply { setBounds(0, 0, dp(26), dp(26)) }
+        val spacer = ColorDrawable(Color.TRANSPARENT).apply { setBounds(0, 0, dp(26), dp(26)) }
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        setCompoundDrawablesRelative(icon, null, spacer, null)
+    }
+
+    /** زر متدرج بحافة سفلية داكنة. */
+    private fun coloredButton(text: String, topColor: String, bottomColor: String, edgeColor: String) = Button(this).apply {
         this.text = text
-        textSize = 14f
+        textSize = 16f
         typeface = Typeface.DEFAULT_BOLD
         isAllCaps = false
         setTextColor(Color.WHITE)
-        background = GradientDrawable(
+        val edge = GradientDrawable().apply {
+            setColor(Color.parseColor(edgeColor))
+            cornerRadius = dp(18).toFloat()
+        }
+        val face = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.parseColor(topColor), Color.parseColor(bottomColor))
-        ).apply {
-            cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), Color.parseColor(strokeColor))
+        ).apply { cornerRadius = dp(18).toFloat() }
+        background = LayerDrawable(arrayOf(edge, face)).apply {
+            setLayerInset(0, 0, 0, 0, 0)
+            setLayerInset(1, dp(1), dp(1), dp(1), dp(4))
         }
-        elevation = dp(3).toFloat()
-        minHeight = dp(48)
+        stateListAnimator = null
+        elevation = dp(2).toFloat()
+        minHeight = dp(52)
     }
 }
