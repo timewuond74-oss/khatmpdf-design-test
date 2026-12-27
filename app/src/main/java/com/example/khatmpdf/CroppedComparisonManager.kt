@@ -276,6 +276,8 @@ internal object CroppedComparisonManager {
                 val bitmapEngine = ForensicBitmapProductionEngine()
 
                 val pdfEngine = ForensicPdfProductionEngine(bitmapEngine)
+                pdfEngine.registeredRecipients = ForensicRecipientRegistry(activity)
+                    .allRecipients().associate { it.id to it.name }
                 val onProgress: (ForensicProgress) -> Unit = { p ->
                     updateProgress(p.percent, p.detail ?: p.stage.name)
                 }

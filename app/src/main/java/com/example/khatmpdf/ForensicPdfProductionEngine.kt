@@ -147,6 +147,9 @@ internal class ForensicPdfProductionEngine(
         }
     }
 
+    /** معرفات المستلمين المسجلين مع أسمائهم، لترجيح المصدر عند تلف البصمة. */
+    var registeredRecipients: Map<String, String> = emptyMap()
+
     /** المرجع صورة محمية: تُمرَّر بأبعادها الكاملة دون تصغير. */
     fun recoverScreenshotAgainstImage(
         screenshot: Bitmap,
@@ -209,15 +212,32 @@ internal class ForensicPdfProductionEngine(
 
         // الصور الممسوحة ضوئياً: ميل ومنظور وانحناء يحتاج إلى تقويم
         val likely = alignments.sortedByDescending { it.second.score }.take(3).map { it.first }
+        var suggestion: Pair<ForensicRegistryMatcher.Suggestion, Int>? = null
         likely.forEachIndexed { order, index ->
-        cancellation.throwIfCancelled()
-        onProgress(ForensicProgress(
-            ForensicScanStage.GEOMETRIC_SYNCHRONIZATION,
-            65 + order * 30 / likely.size,
-            detail = "تقويم الميل والمنظور للصفحة ${index + 1}"
-        ))
-        ForensicScanRectifier.extract(shot, loadPage(index), cancellation)
-            ?.let { return matched(index, it) }
+            cancellation.throwIfCancelled()
+            onProgress(ForensicProgress(
+                ForensicScanStage.GEOMETRIC_SYNCHRONIZATION,
+                65 + order * 30 / likely.size,
+                detail = "تقويم الميل والمنظور للصفحة ${index + 1}"
+            ))
+            ForensicScanRectifier.extract(shot, loadPage(index), cancellation) { evidence ->
+                val found = ForensicRegistryMatcher.match(evidence, registeredRecipients.keys)
+                if (found != null && found.z > (suggestion?.first?.z ?: 0.0)) suggestion = found to index
+            }?.let { return matched(index, it) }
+        }
+
+        suggestion?.let { (found, index) ->
+            return ForensicScanResult(
+                status = ForensicScanStatus.INSUFFICIENT_EVIDENCE,
+                reason = "البصمة تالفة جزئياً ولم تجتز التحقق.\n\n" +
+                    "ترشيح غير مؤكد من سجل المستلمين (الصفحة ${index + 1}):\n" +
+                    "${registeredRecipients[found.recipientId]} (${found.recipientId})\n" +
+                    "توافق الإشارة: ${(found.agreement * 100).toInt()}%\n\n" +
+                    "لا تعتمد على هذا الترشيح وحده دليلاً؛ أكّده بعينة أخرى أو بوسيلة مستقلة.",
+                progressPercent = 100,
+                elapsedMillis = elapsed(),
+                finalStage = ForensicScanStage.FINALIZING
+            )
         }
 
         val best = alignments.maxByOrNull { it.second.score }

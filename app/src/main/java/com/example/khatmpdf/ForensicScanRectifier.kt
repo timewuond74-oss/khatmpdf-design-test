@@ -40,7 +40,8 @@ internal object ForensicScanRectifier {
     fun extract(
         shot: ForensicLuma,
         page: ForensicLuma,
-        cancellation: ForensicCancellationToken
+        cancellation: ForensicCancellationToken,
+        onEvidence: (DoubleArray) -> Unit = {}
     ): ForensicDctSynchronizationResult? {
         val skew = estimateSkew(shot, cancellation)
         val angles = if (abs(skew) < 0.15f) floatArrayOf(0f) else floatArrayOf(skew, 0f)
@@ -51,7 +52,7 @@ internal object ForensicScanRectifier {
             if (alignment.score < 0.08f) continue
             val start = initial(shot, alignment, angle)
             val (homography, matches) = refine(shot, page, start, cancellation) ?: continue
-            decode(shot, page, homography, matches, alignment.scale, cancellation)?.let { return it }
+            decode(shot, page, homography, matches, alignment.scale, cancellation, onEvidence)?.let { return it }
         }
         return null
     }
@@ -276,7 +277,7 @@ internal object ForensicScanRectifier {
 
     private fun decode(
         shot: ForensicLuma, page: ForensicLuma, h: Homography, matches: List<Match>,
-        scale: Float, cancellation: ForensicCancellationToken
+        scale: Float, cancellation: ForensicCancellationToken, onEvidence: (DoubleArray) -> Unit
     ): ForensicDctSynchronizationResult? {
         val wide = page.width / 8
         val high = page.height / 8
@@ -314,6 +315,9 @@ internal object ForensicScanRectifier {
             tested++
             val evidence = DoubleArray(CODED_BITS)
             var used = 0
+            // الكتل غير المبيضة تماماً: فلاتر المسح تمحو البصمة من الأبيض المشبع
+            val textured = DoubleArray(CODED_BITS)
+            var texturedUsed = 0
             for (by in 0 until high) for (bx in 0 until wide) {
                 val shiftX = rx[by * wide + bx] * local
                 val shiftY = ry[by * wide + bx] * local
@@ -344,21 +348,29 @@ internal object ForensicScanRectifier {
                     rows[u * 8 + j] = sum
                 }
                 val sequence = (by * rowStride + bx) % CODED_BITS
+                val keep = block.count { it >= 253f } < 32
+                if (keep) texturedUsed++
                 for (c in 0 until CARRIERS) {
                     var coefficient = 0f
                     for (j in 0 until 8) coefficient += basis[carrierV[c]][j] * rows[(carrierU[c] - 1) * 8 + j]
                     // تحديد أثر الحواف الحادة للنص
-                    evidence[sequence] += coefficient.coerceIn(-60f, 60f) * ForensicDctCarrierCore.pn(sequence, c)
+                    val value = coefficient.coerceIn(-60f, 60f) * ForensicDctCarrierCore.pn(sequence, c)
+                    evidence[sequence] += value
+                    if (keep) textured[sequence] += value
                 }
                 used++
             }
+            if (tested == 1 && texturedUsed >= 300) onEvidence(textured)
             if (used < 300) continue
-            val corrected = ForensicErrorCorrection.decodeSoft(evidence, 8) ?: continue
-            if (corrected.correctedCopies > MAX_DISAGREEMENT) continue
-            val decoded = ForensicRecipientIdCodec.decode(corrected.payload) ?: continue
+            val (chosen, decoded) = listOf(evidence, textured).firstNotNullOfOrNull { candidate ->
+                ForensicErrorCorrection.decodeSoft(candidate, 8)
+                    ?.takeIf { it.correctedCopies <= MAX_DISAGREEMENT }
+                    ?.let { ForensicRecipientIdCodec.decode(it.payload) }
+                    ?.let { candidate to it }
+            } ?: continue
             return ForensicDctSynchronizationResult(
                 geometry = ForensicDctGeometry(0, 0, rowStride, 0, scale),
-                extraction = ForensicDctCarrierExtraction(ForensicDctChannel.SPREAD_SPECTRUM, evidence, used),
+                extraction = ForensicDctCarrierExtraction(ForensicDctChannel.SPREAD_SPECTRUM, chosen, used),
                 verifiedRecipient = decoded,
                 hypothesesTested = tested
             )
