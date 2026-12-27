@@ -27,7 +27,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -69,9 +68,7 @@ class MainActivity : Activity() {
     private val forensicBitmapEngine = ForensicBitmapProductionEngine()
     private var pendingScreenshotScan = false
     private var activeScanToken: ForensicCancellationToken? = null
-    private var processingDialog: AlertDialog? = null
-    private var processingBar: ProgressBar? = null
-    private var processingLabel: TextView? = null
+    private var processingDialog: ForensicProgressDialog? = null
 
     companion object {
         private const val PICK_PDF = 101
@@ -253,12 +250,6 @@ class MainActivity : Activity() {
 
         root.addView(TextView(this).apply { text = "Ameen Alkazme"; textSize = 23f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(16, 27, 53)); gravity = Gravity.CENTER }, matchWrap())
         root.addView(TextView(this).apply { text = "حماية الصور والمستندات"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(55, 76, 112)); gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(12)) }, matchWrap())
-
-        val licenseStatus = licenseStore.status()
-        root.addView(TextView(this).apply {
-            text = if (licenseStatus.licensed) "الترخيص مفعل — متبقي ${licenseStatus.daysRemaining} يوماً" else "الفترة المجانية — متبقي ${licenseStatus.daysRemaining} يوماً"
-            textSize = 14f; setTextColor(Color.rgb(20, 125, 80)); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(22))
-        }, matchWrap())
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
@@ -502,19 +493,15 @@ class MainActivity : Activity() {
     private fun roundedInputBackground() = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(12).toFloat(); setStroke(dp(1), Color.rgb(205, 216, 232)) }
 
     private fun beginProcessing(message: String, title: String = "جارٍ إنشاء النسخة المحمية", token: ForensicCancellationToken? = null) {
-        val label = TextView(this).apply { text = message; textSize = 14f; setTextColor(Color.rgb(35, 48, 72)); setPadding(dp(4), dp(4), dp(4), dp(12)) }
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0 }
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); addView(label, matchWrap()); addView(bar, matchWrap()) }
-        processingLabel = label; processingBar = bar
-        val builder = AlertDialog.Builder(this).setTitle(title).setView(body).setCancelable(false)
-        if (token != null) builder.setNegativeButton("إلغاء العملية") { _, _ -> token.cancel() }
-        activeScanToken = token; processingDialog = builder.create(); processingDialog?.show()
+        activeScanToken = token
+        val cancel: (() -> Unit)? = token?.let { active -> { active.cancel() } }
+        processingDialog = ForensicProgressDialog(this, title, message, cancel).also { it.show() }
     }
     private fun updateProcessing(percent: Int, message: String) {
-        runOnUiThread { processingBar?.progress = percent.coerceIn(0, 100); val shown = percent.coerceIn(0, 100); processingLabel?.text = "$message\n$shown%" }
+        runOnUiThread { processingDialog?.update(percent.coerceIn(0, 100), message) }
     }
     private fun endProcessing() {
-        runOnUiThread { processingDialog?.dismiss(); processingDialog = null; processingBar = null; processingLabel = null }
+        runOnUiThread { processingDialog?.dismiss(); processingDialog = null }
     }
     private fun matchWrap() = LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
 
@@ -570,6 +557,7 @@ class MainActivity : Activity() {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
         val token = ForensicCancellationToken()
         beginProcessing(if (screenshotMode) "جارٍ مزامنة لقطة الشاشة والبحث عن المعرف..." else "جارٍ فحص الصورة المحمية...", "فحص البصمة الجنائية", token)
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         executor.execute {
             var bitmap: Bitmap? = null
             try {
@@ -580,21 +568,24 @@ class MainActivity : Activity() {
                     updateProcessing(45, "جارٍ تجربة المزامنة متعددة المقاييس للقطات الشاشة...")
                     result = forensicBitmapEngine.recoverScreenshot(bitmap!!, token, exhaustive = false, onProgress = { p -> updateProcessing(p.percent, p.detail ?: p.stage.name) })
                 }
-                val recipient = result.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
+                val total = android.os.SystemClock.elapsedRealtime() - startedAt
+                val registry = ForensicRecipientRegistry(this)
                 postToUi {
                     endProcessing()
-                    val title = when (result.status) {
-                        ForensicScanStatus.MATCH -> "نجح استخراج البصمة الجنائية"
-                        ForensicScanStatus.NO_MATCH -> "لم يتم العثور على تطابق"
-                        ForensicScanStatus.INSUFFICIENT_EVIDENCE -> "الأدلة غير كافية"
-                        ForensicScanStatus.CANCELLED -> "أُلغيت عملية الفحص"
-                        ForensicScanStatus.ERROR -> "تعذر إكمال الفحص"
-                    }
-                    val message = if (result.status == ForensicScanStatus.MATCH) "المعرف: ${result.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}" else "سبب الفشل: ${result.reason ?: "غير معروف"}"
-                    AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("حسناً", null).show()
+                    ForensicResultDialog.show(this, result.copy(elapsedMillis = total)) { registry.findById(it)?.name }
                 }
-            } catch (error: OutOfMemoryError) { postToUi { showOutOfMemory("تعذر فحص الصورة") } }
-            catch (error: Exception) { postToUi { endProcessing(); AlertDialog.Builder(this).setTitle("تعذر فحص الصورة").setMessage(error.localizedMessage ?: "حدث خطأ غير معروف").setPositiveButton("حسناً", null).show() } }
+            } catch (error: OutOfMemoryError) {
+                postToUi { endProcessing(); ForensicResultDialog.showFailure(this, "الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى.", android.os.SystemClock.elapsedRealtime() - startedAt) }
+            } catch (error: Exception) {
+                postToUi {
+                    endProcessing()
+                    ForensicResultDialog.showFailure(
+                        this,
+                        if (error is ForensicOperationCancelledException) "أُلغيت العملية" else error.localizedMessage ?: "حدث خطأ غير معروف",
+                        android.os.SystemClock.elapsedRealtime() - startedAt
+                    )
+                }
+            }
             finally { bitmap?.recycle() }
         }
     }
@@ -727,22 +718,39 @@ class MainActivity : Activity() {
 
     private fun processForensicPdfScan(uri: Uri) {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-        beginProcessing("جارٍ فحص جميع صفحات ملف PDF بحثاً عن معرف المستلم...", "فحص PDF المحمي")
+        val token = ForensicCancellationToken()
+        beginProcessing("جارٍ فحص جميع صفحات ملف PDF بحثاً عن معرف المستلم...", "فحص PDF المحمي", token)
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         executor.execute {
             try {
                 val descriptor = contentResolver.openFileDescriptor(uri, "r") ?: throw IllegalStateException("تعذر فتح ملف PDF")
                 val summary = descriptor.use { pfd ->
-                    ForensicPdfProductionEngine(forensicBitmapEngine).inspectPdf(pfd, ForensicCancellationToken()) { progress -> updateProcessing(progress.percent, progress.detail ?: progress.stage.name) }
+                    ForensicPdfProductionEngine(forensicBitmapEngine).inspectPdf(pfd, token) { progress -> updateProcessing(progress.percent, progress.detail ?: progress.stage.name) }
                 }
-                val recipient = summary.recipientId?.let { ForensicRecipientRegistry(this).findById(it) }
+                val result = ForensicScanResult(
+                    status = if (summary.recipientId != null) ForensicScanStatus.MATCH else ForensicScanStatus.NO_MATCH,
+                    recipientId = summary.recipientId,
+                    reason = summary.reason,
+                    elapsedMillis = android.os.SystemClock.elapsedRealtime() - startedAt,
+                    signalAgreement = summary.signalAgreement
+                )
+                val registry = ForensicRecipientRegistry(this)
                 postToUi {
                     endProcessing()
-                    val title = if (summary.recipientId != null) "نجح استخراج البصمة الجنائية" else "فشل استخراج البصمة"
-                    val message = summary.recipientId?.let { "المعرف: $it\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}" } ?: "سبب الفشل: ${summary.reason}"
-                    AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("حسناً", null).show()
+                    ForensicResultDialog.show(this, result) { registry.findById(it)?.name }
                 }
-            } catch (error: OutOfMemoryError) { postToUi { showOutOfMemory("تعذر فحص PDF") } }
-            catch (error: Exception) { postToUi { endProcessing(); AlertDialog.Builder(this).setTitle("تعذر فحص PDF").setMessage(error.localizedMessage ?: "حدث خطأ غير معروف").setPositiveButton("حسناً", null).show() } }
+            } catch (error: OutOfMemoryError) {
+                postToUi { endProcessing(); ForensicResultDialog.showFailure(this, "الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى.", android.os.SystemClock.elapsedRealtime() - startedAt) }
+            } catch (error: Exception) {
+                postToUi {
+                    endProcessing()
+                    ForensicResultDialog.showFailure(
+                        this,
+                        if (error is ForensicOperationCancelledException) "أُلغيت العملية" else error.localizedMessage ?: "حدث خطأ غير معروف",
+                        android.os.SystemClock.elapsedRealtime() - startedAt
+                    )
+                }
+            }
         }
     }
 
@@ -781,7 +789,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         previewRequest.incrementAndGet(); imagePreviewRequest.incrementAndGet(); CroppedComparisonManager.clearUiReferences()
         activeScanToken?.cancel(); executor.shutdownNow(); previewExecutor.shutdownNow()
-        processingDialog?.dismiss(); processingDialog = null; processingBar = null; processingLabel = null
+        processingDialog?.dismiss(); processingDialog = null
         super.onDestroy()
     }
 }

@@ -31,10 +31,10 @@ class LicenseStore(private val context: Context) {
     private val cryptoProvider = BouncyCastleProvider()
 
     fun deviceId(): String {
-        var id = prefs.getString("device_id", null)
+        var id = prefs.getString("device_id_khatm", null)
         if (id.isNullOrBlank()) {
             val androidId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-            val appSalt = "HumanForceApp:com.humanforce.app"
+            val appSalt = "KhatmPDF:com.example.khatmpdf"
             id = if (!androidId.isNullOrBlank()) {
                 val rawSeed = "$appSalt:$androidId"
                 MessageDigest.getInstance("SHA-256").digest(rawSeed.toByteArray(Charsets.UTF_8))
@@ -42,7 +42,7 @@ class LicenseStore(private val context: Context) {
             } else {
                 UUID.randomUUID().toString()
             }
-            prefs.edit().putString("device_id", id).apply()
+            prefs.edit().putString("device_id_khatm", id).apply()
         }
         return id
     }

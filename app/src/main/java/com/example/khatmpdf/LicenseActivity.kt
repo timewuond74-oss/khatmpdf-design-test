@@ -24,12 +24,17 @@ class LicenseActivity : Activity() {
 
     private lateinit var licenseStore: LicenseStore
 
+    companion object {
+        /** فتح الشاشة للتجديد من شاشة الدخول حتى مع ترخيص ما زال سارياً. */
+        const val EXTRA_RENEW = "renew"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         licenseStore = LicenseStore(this)
 
-        if (licenseStore.status().active) {
+        if (licenseStore.status().active && !intent.getBooleanExtra(EXTRA_RENEW, false)) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
             return
@@ -82,13 +87,13 @@ class LicenseActivity : Activity() {
             text = statusText
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(185, 28, 28))
+            setTextColor(if (state.active) Color.rgb(20, 125, 80) else Color.rgb(185, 28, 28))
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(12), dp(10), dp(12))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(254, 242, 242))
+                setColor(if (state.active) Color.rgb(236, 253, 245) else Color.rgb(254, 242, 242))
                 cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), Color.rgb(254, 202, 202))
+                setStroke(dp(1), if (state.active) Color.rgb(167, 243, 208) else Color.rgb(254, 202, 202))
             }
         }, matchWrap())
 
@@ -151,7 +156,7 @@ class LicenseActivity : Activity() {
                     tokenInput.error = "يرجى لصق رمز الترخيص أولاً"
                 } else if (licenseStore.activate(token)) {
                     Toast.makeText(this@LicenseActivity, "تم تفعيل الترخيص بنجاح!", Toast.LENGTH_LONG).show()
-                    startActivity(Intent(this@LicenseActivity, LoginActivity::class.java))
+                    startActivity(Intent(this@LicenseActivity, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
                     finish()
                 } else {
                     Toast.makeText(this@LicenseActivity, "الرمز غير صالح أو مخصص لجهاز آخر أو انتهت صلاحيته", Toast.LENGTH_LONG).show()
