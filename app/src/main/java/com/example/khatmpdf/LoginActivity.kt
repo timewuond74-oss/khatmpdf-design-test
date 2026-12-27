@@ -91,7 +91,7 @@ class LoginActivity : Activity() {
         }
 
         card.addView(ImageView(this).apply {
-            setImageResource(R.drawable.home_brand)
+            setImageResource(R.drawable.login_brand)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }, LinearLayout.LayoutParams(dp(120), dp(120)).apply {
             gravity = Gravity.CENTER
