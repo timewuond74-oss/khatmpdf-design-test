@@ -5,8 +5,8 @@
     <application
         android:allowBackup="false"
         android:label="حماية الصور والمستندات"
-        android:icon="@drawable/home_brand"
-        android:roundIcon="@drawable/home_brand"
+        android:icon="@drawable/ic_launcher_brand"
+        android:roundIcon="@drawable/ic_launcher_brand"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
         <receiver
