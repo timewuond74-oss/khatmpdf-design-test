@@ -36,6 +36,7 @@ internal class ForensicBitmapProductionEngine {
             onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = if (decoded == null) "لم يُعثر على معرف صالح" else "تم استخراج المعرف"))
             if (decoded != null) ForensicScanResult(
                 status = ForensicScanStatus.MATCH, recipientId = decoded.recipientId,
+                signalAgreement = ForensicErrorCorrection.agreementPercent(extracted.codedBitEvidence, ForensicRecipientIdCodec.encode(decoded.recipientId)),
                 reason = "تم التحقق من المعرف عبر Spread Spectrum", progressPercent = 100,
                 elapsedMillis = elapsed, finalStage = ForensicScanStage.FINALIZING,
                 evidence = ForensicEvidenceSummary(candidateRegionCount = extracted.blocksUsed, usableRegionCount = extracted.blocksUsed, crcVerified = true, diagnostic = "Spread Spectrum؛ ${extracted.blocksUsed} كتلة")
@@ -82,6 +83,7 @@ internal class ForensicBitmapProductionEngine {
                 val modeText = if (referenceWidths.isNotEmpty()) "المطابقة المرجعية" else "المزامنة متعددة المقاييس"
                 ForensicScanResult(
                     status = ForensicScanStatus.MATCH, recipientId = synchronized.verifiedRecipient.recipientId,
+                    signalAgreement = ForensicErrorCorrection.agreementPercent(synchronized.extraction.codedBitEvidence, ForensicRecipientIdCodec.encode(synchronized.verifiedRecipient.recipientId)),
                     reason = "تم العثور على المعرف بنجاح عبر $modeText.",
                     progressPercent = 100, elapsedMillis = elapsed, finalStage = ForensicScanStage.FINALIZING,
                     evidence = ForensicEvidenceSummary(

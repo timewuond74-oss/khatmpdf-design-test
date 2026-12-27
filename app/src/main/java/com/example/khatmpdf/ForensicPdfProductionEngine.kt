@@ -21,7 +21,8 @@ internal class ForensicPdfProductionEngine(
         val pagesScanned: Int,
         val recipientId: String?,
         val reason: String,
-        val diagnostic: String? = null
+        val diagnostic: String? = null,
+        val signalAgreement: Int? = null
     )
 
     fun protectPdf(
@@ -88,6 +89,7 @@ internal class ForensicPdfProductionEngine(
         try {
             require(renderer.pageCount > 0) { "ملف PDF لا يحتوي على صفحات" }
             var pagesScanned = 0
+            var bestAgreement: Int? = null
             val matches = linkedSetOf<String>()
             val diagnostics = mutableListOf<String>()
             for (index in 0 until renderer.pageCount) {
@@ -109,6 +111,7 @@ internal class ForensicPdfProductionEngine(
                     }
                     pagesScanned++
                     result.recipientId?.let { matches.add(it) }
+                    result.signalAgreement?.let { bestAgreement = maxOf(it, bestAgreement ?: 0) }
                     if (result.status != ForensicScanStatus.MATCH) diagnostics.add("صفحة ${index + 1}: ${result.reason ?: result.status.name}")
                 } finally {
                     bitmap?.recycle()
@@ -116,11 +119,12 @@ internal class ForensicPdfProductionEngine(
                 }
             }
             onProgress(ForensicProgress(ForensicScanStage.FINALIZING, 100, detail = "اكتمل فحص جميع الصفحات"))
-            return when {
+            val summary = when {
                 matches.size == 1 -> PdfScanSummary(pagesScanned, matches.first(), "تم العثور على معرف موثق في صفحات PDF.", diagnostics.take(3).joinToString("؛ ").ifBlank { null })
                 matches.size > 1 -> PdfScanSummary(pagesScanned, null, "عُثر على أكثر من معرف داخل المستند؛ لم يتم اختيار مستلم واحد.", matches.joinToString("، "))
                 else -> PdfScanSummary(pagesScanned, null, "لم تنتج أي صفحة حمولة تجتاز التحقق FEC وCRC.", diagnostics.take(3).joinToString("؛ ").ifBlank { "لم يظهر دليل صالح في الصفحات المفحوصة" })
             }
+            return summary.copy(signalAgreement = bestAgreement)
         } finally {
             renderer.close()
         }
@@ -177,6 +181,7 @@ internal class ForensicPdfProductionEngine(
         fun matched(index: Int, found: ForensicDctSynchronizationResult) = ForensicScanResult(
             status = ForensicScanStatus.MATCH,
             recipientId = found.verifiedRecipient.recipientId,
+            signalAgreement = ForensicErrorCorrection.agreementPercent(found.extraction.codedBitEvidence, ForensicRecipientIdCodec.encode(found.verifiedRecipient.recipientId)),
             reason = "تم العثور على المعرف بمطابقة اللقطة مع الصفحة ${index + 1}.",
             progressPercent = 100,
             elapsedMillis = elapsed(),
@@ -229,11 +234,9 @@ internal class ForensicPdfProductionEngine(
         suggestion?.let { (found, index) ->
             return ForensicScanResult(
                 status = ForensicScanStatus.INSUFFICIENT_EVIDENCE,
-                reason = "البصمة تالفة جزئياً ولم تجتز التحقق.\n\n" +
-                    "ترشيح غير مؤكد من سجل المستلمين (الصفحة ${index + 1}):\n" +
-                    "${registeredRecipients[found.recipientId]} (${found.recipientId})\n" +
-                    "توافق الإشارة: ${(found.agreement * 100).toInt()}%\n\n" +
-                    "لا تعتمد على هذا الترشيح وحده دليلاً؛ أكّده بعينة أخرى أو بوسيلة مستقلة.",
+                reason = "البصمة تالفة جزئياً ولم تجتز التحقق.",
+                suggestedRecipientId = found.recipientId,
+                signalAgreement = found.copiesPercent,
                 progressPercent = 100,
                 elapsedMillis = elapsed(),
                 finalStage = ForensicScanStage.FINALIZING

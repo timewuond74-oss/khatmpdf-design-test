@@ -42,6 +42,13 @@ internal object ForensicErrorCorrection {
         return DecodeResult(output, disagreeing, 0)
     }
 
+    /** نسبة مواضع الإشارة التي توافق ترميز الحمولة. */
+    fun agreementPercent(evidence: DoubleArray, payload: ByteArray): Int {
+        val coded = encode(payload)
+        if (coded.size != evidence.size) return 0
+        return evidence.indices.count { (evidence[it] > 0.0) == coded[it] } * 100 / evidence.size
+    }
+
     fun encode(payload: ByteArray): BooleanArray {
         require(payload.isNotEmpty()) { "Payload cannot be empty" }
         val bitCount = payload.size * 8

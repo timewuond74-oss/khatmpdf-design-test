@@ -105,7 +105,11 @@ data class ForensicScanResult(
     val progressPercent: Int = 0,
     val elapsedMillis: Long = 0L,
     val finalStage: ForensicScanStage? = null,
-    val evidence: ForensicEvidenceSummary? = null
+    val evidence: ForensicEvidenceSummary? = null,
+    /** نسبة نسخ البصمة المطابقة للمعرف؛ نحو 50% تعني صدفة. */
+    val signalAgreement: Int? = null,
+    /** ترشيح غير متحقق منه من سجل المستلمين. */
+    val suggestedRecipientId: String? = null
 ) {
     init {
         require(progressPercent in 0..100)

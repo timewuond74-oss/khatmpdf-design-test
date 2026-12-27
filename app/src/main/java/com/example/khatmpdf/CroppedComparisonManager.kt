@@ -1,7 +1,6 @@
 package com.example.khatmpdf
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,14 +11,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -43,7 +39,7 @@ internal object CroppedComparisonManager {
     private var shotLabel: TextView? = null
     private var statusLabel: TextView? = null
     private var runButton: Button? = null
-    private var progressDialog: AlertDialog? = null
+    private var progressDialog: ForensicProgressDialog? = null
     private var activeToken: ForensicCancellationToken? = null
 
     fun clearUiReferences() {
@@ -204,66 +200,19 @@ internal object CroppedComparisonManager {
         runButton?.isEnabled = false
         statusLabel?.text = "جارٍ التحليل ومطابقة المقياس واستخراج البصمة..."
 
-        val density = activity.resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-        val progressLabel = TextView(activity).apply {
-            text = "جارٍ تهيئة اللقطة المقصوصة..."
-            textSize = 14f
-            setTextColor(Color.rgb(35, 48, 72))
-            setPadding(dp(4), dp(4), dp(4), dp(12))
-        }
-        val progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 5
-        }
-        val percentLabel = TextView(activity).apply {
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(27, 42, 72))
-        }
-        val body = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(12))
-            addView(progressLabel, LinearLayout.LayoutParams(-1, -2))
-            addView(progressBar, LinearLayout.LayoutParams(-1, -2))
-            addView(percentLabel, LinearLayout.LayoutParams(-1, -2))
-        }
         val token = ForensicCancellationToken()
         activeToken = token
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle("فحص والمقارنة الجنائية")
-            .setView(body)
-            .setCancelable(false)
-            .setNegativeButton("إلغاء العملية") { _, _ ->
-                token.cancel()
-                statusLabel?.text = "جارٍ الإلغاء..."
-            }
-            .create()
-        dialog.show()
-        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        progressDialog = dialog
-
-        // عداد يُظهر النسبة والوقت المنقضي حتى أثناء المراحل الطويلة
-        val startedAt = SystemClock.elapsedRealtime()
-        val handler = Handler(Looper.getMainLooper())
-        val ticker = object : Runnable {
-            override fun run() {
-                if (!dialog.isShowing) return
-                val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000L
-                percentLabel.text = "${progressBar.progress}%  •  ${seconds / 60} د ${seconds % 60} ث"
-                handler.postDelayed(this, 1000L)
-            }
+        val dialog = ForensicProgressDialog(activity, "الفحص والمقارنة الجنائية", "جارٍ تهيئة اللقطة...") {
+            token.cancel()
+            statusLabel?.text = "جارٍ الإلغاء..."
         }
-        ticker.run()
+        dialog.show()
+        progressDialog = dialog
+        val startedAt = SystemClock.elapsedRealtime()
 
         fun updateProgress(percent: Int, msg: String) {
             activity.runOnUiThread {
-                if (isAlive(activity) && dialog.isShowing) {
-                    progressBar.progress = percent.coerceIn(0, 100)
-                    progressLabel.text = msg
-                    val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000L
-                    percentLabel.text = "${progressBar.progress}%  •  ${seconds / 60} د ${seconds % 60} ث"
-                }
+                if (isAlive(activity) && dialog.isShowing) dialog.update(percent, msg)
             }
         }
 
@@ -310,52 +259,38 @@ internal object CroppedComparisonManager {
                     }
                 }
 
-                val recipient = scanResult.recipientId?.let { ForensicRecipientRegistry(activity).findById(it) }
+                val registry = ForensicRecipientRegistry(activity)
 
                 activity.runOnUiThread {
                     if (!isAlive(activity)) return@runOnUiThread
-                    if (dialog.isShowing) dialog.dismiss()
+                    dialog.dismiss()
                     runButton?.isEnabled = true
                     statusLabel?.text = if (scanResult.status == ForensicScanStatus.MATCH) "تم العثور على البصمة" else "انتهى الفحص"
-
-                    val title = when (scanResult.status) {
-                        ForensicScanStatus.MATCH -> "نجح استخراج البصمة الجنائية"
-                        ForensicScanStatus.NO_MATCH -> "لم يتم العثور على تطابق"
-                        ForensicScanStatus.INSUFFICIENT_EVIDENCE -> "الأدلة غير كافية"
-                        ForensicScanStatus.CANCELLED -> "أُلغيت العملية"
-                        ForensicScanStatus.ERROR -> "تعذر إكمال الفحص"
-                    }
-                    val message = if (scanResult.status == ForensicScanStatus.MATCH) {
-                        "المعرف: ${scanResult.recipientId}\nالمستلم: ${recipient?.name ?: "المعرف غير موجود في سجل هذا الجهاز"}"
-                    } else {
-                        val tip = if (currentRefUri == null) "\n\nنصيحة: أرفق الملف المحمي ثم أعد الفحص." else ""
-                        "سبب الفشل: ${scanResult.reason ?: "غير معروف"}$tip"
-                    }
-
-                    AlertDialog.Builder(activity)
-                        .setTitle(title)
-                        .setMessage(message)
-                        .setPositiveButton("حسناً", null)
-                        .show()
+                    ForensicResultDialog.show(
+                        activity, scanResult.copy(elapsedMillis = SystemClock.elapsedRealtime() - startedAt)
+                    ) { id -> registry.findById(id)?.name }
                 }
             } catch (error: OutOfMemoryError) {
                 activity.runOnUiThread {
                     if (!isAlive(activity)) return@runOnUiThread
-                    if (dialog.isShowing) dialog.dismiss()
+                    dialog.dismiss()
                     runButton?.isEnabled = true
-                    statusLabel?.text = "الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى."
+                    statusLabel?.text = "انتهى الفحص"
+                    ForensicResultDialog.showFailure(
+                        activity, "الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى.",
+                        SystemClock.elapsedRealtime() - startedAt
+                    )
                 }
             } catch (error: Exception) {
                 activity.runOnUiThread {
                     if (!isAlive(activity)) return@runOnUiThread
-                    if (dialog.isShowing) dialog.dismiss()
+                    dialog.dismiss()
                     runButton?.isEnabled = true
                     statusLabel?.text = "حدث خطأ أثناء الفحص"
-                    AlertDialog.Builder(activity)
-                        .setTitle("تعذر إكمال المقارنة")
-                        .setMessage(error.localizedMessage ?: "حدث خطأ غير معروف")
-                        .setPositiveButton("حسناً", null)
-                        .show()
+                    ForensicResultDialog.showFailure(
+                        activity, error.localizedMessage ?: "حدث خطأ غير معروف",
+                        SystemClock.elapsedRealtime() - startedAt
+                    )
                 }
             } finally {
                 shotBitmap?.recycle()

@@ -15,7 +15,7 @@ internal object ForensicRegistryMatcher {
     // أول 6 بتات صفرية في كل المعرفات (36^8 < 2^42) فلا تميّز أحداً
     private const val FIRST_BIT = 6
 
-    data class Suggestion(val recipientId: String, val z: Double, val agreement: Double)
+    data class Suggestion(val recipientId: String, val z: Double, val agreement: Double, val copiesPercent: Int = 0)
 
     fun match(evidence: DoubleArray, recipientIds: Collection<String>): Suggestion? {
         val copies = ForensicErrorCorrection.REPETITIONS
@@ -54,5 +54,9 @@ internal object ForensicRegistryMatcher {
             }
         }
         return best?.takeIf { it.z >= MIN_Z && it.agreement >= MIN_AGREEMENT && it.z - second >= MIN_MARGIN }
+            ?.let {
+                val payload = ForensicRecipientIdCodec.encode(it.recipientId)
+                it.copy(copiesPercent = ForensicErrorCorrection.agreementPercent(evidence, payload))
+            }
     }
 }
