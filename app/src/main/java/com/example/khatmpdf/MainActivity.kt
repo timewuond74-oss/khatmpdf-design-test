@@ -273,7 +273,7 @@ class MainActivity : Activity() {
         val password = EditText(this).apply { hint = "كلمة مرور النسخة (8 أحرف على الأقل)"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true) }
         val confirmation = EditText(this).apply { hint = "تأكيد كلمة المرور"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true) }
         val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4)); addView(password, matchWrap()); addView(confirmation, matchWrap()) }
-        val dialog = AlertDialog.Builder(this).setTitle("إنشاء نسخة احتياطية مشفرة").setMessage("ستُحفظ أسماء المستلمين ومعرفاتهم وأرقام هواتفهم داخل ملف مشفر.").setView(fields).setNegativeButton("إلغاء", null).setPositiveButton("متابعة", null).create()
+        val dialog = AlertDialog.Builder(this).setTitle("إنشاء نسخة احتياطية مشفرة").setMessage("ستُحفظ أسماء المستلمين ومعرفاتهم وأرقام هواتفهم داخل ملف مشفر. تُستخدم كلمة المرور نفسها للنسخ التلقائي.").setView(fields).setNegativeButton("إلغاء", null).setPositiveButton("متابعة", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val pass = password.text.toString()
@@ -283,6 +283,11 @@ class MainActivity : Activity() {
                     val json = ForensicRecipientRegistry(this).exportBackupJson()
                     pendingRecipientBackup = RecipientBackupCrypto.encrypt(json.toByteArray(Charsets.UTF_8), pass.toCharArray())
                     dialog.dismiss()
+                    AutoBackupManager.rememberPassword(this, pass)
+                    // أندرويد 9 يحتاج إذن التخزين لحفظ النسخة التلقائية
+                    if (android.os.Build.VERSION.SDK_INT <= 28 &&
+                        checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 902)
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/octet-stream"; putExtra(Intent.EXTRA_TITLE, "recipient_registry_backup.krb") }
                     startActivityForResult(intent, EXPORT_RECIPIENT_BACKUP)
                 } catch (error: Exception) { password.error = error.localizedMessage ?: "تعذر إنشاء النسخة" }
@@ -309,7 +314,8 @@ class MainActivity : Activity() {
                     try {
                         val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("تعذر قراءة ملف النسخة الاحتياطية")
                         val plain = RecipientBackupCrypto.decrypt(bytes, pass.toCharArray())
-                        val count = ForensicRecipientRegistry(this).restoreBackupJson(String(plain, Charsets.UTF_8))
+                        val count = AutoBackupManager.restoreFullBackupJson(this, String(plain, Charsets.UTF_8))
+                        AutoBackupManager.rememberPassword(this, pass)
                         postToUi { showRecipientRegistryScreen(); toast("تمت استعادة $count مستلماً مع الحفاظ على المعرفات") }
                     } catch (error: Exception) {
                         postToUi { AlertDialog.Builder(this).setTitle("تعذرت الاستعادة").setMessage(error.localizedMessage ?: "ملف النسخة غير صالح").setPositiveButton("حسناً", null).create().showStyled() }
@@ -331,6 +337,14 @@ class MainActivity : Activity() {
         backupActions.addView(coloredSecondaryButton("نسخ احتياطي مشفر", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply { setOnClickListener { exportRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
         backupActions.addView(coloredSecondaryButton("استعادة نسخة", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply { setOnClickListener { importRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f))
         content.addView(backupActions, matchWrap())
+        content.addView(TextView(this).apply {
+            val enabled = AutoBackupManager.isEnabled(this@MainActivity)
+            text = if (enabled) "النسخ التلقائي المشفر: مفعّل"
+            else "النسخ التلقائي غير مفعّل: أنشئ نسخة مشفرة مرة واحدة لتفعيله"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(if (enabled) Color.rgb(20, 125, 80) else Color.rgb(196, 120, 0))
+        }, matchWrap())
         content.addView(TextView(this).apply { text = "عدد المستلمين: ${store.count()}"; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(20, 90, 70)); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(10)) }, matchWrap())
         val nameInput = EditText(this).apply { hint = "اسم المستلم"; setSingleLine(true); setText(editing?.name.orEmpty()); textSize = 15f; setPadding(dp(10), dp(11), dp(10), dp(11)); background = roundedInputBackground(); centerText() }
         val phoneInput = EditText(this).apply { hint = "رقم الهاتف"; inputType = android.text.InputType.TYPE_CLASS_PHONE; setSingleLine(true); setText(editing?.phone.orEmpty()); textSize = 15f; setPadding(dp(10), dp(11), dp(10), dp(11)); background = roundedInputBackground(); centerText() }

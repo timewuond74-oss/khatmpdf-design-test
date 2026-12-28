@@ -208,6 +208,7 @@ class LoginActivity : Activity() {
                     try {
                         val plain = RecipientBackupCrypto.decrypt(bytes, passInput.text.toString().toCharArray())
                         val count = AutoBackupManager.restoreFullBackupJson(this, String(plain, Charsets.UTF_8))
+                        AutoBackupManager.rememberPassword(this, passInput.text.toString())
                         Toast.makeText(this, "تمت استعادة $count مستلماً بنجاح", Toast.LENGTH_LONG).show()
                     } catch (e: Exception) {
                         Toast.makeText(this, e.localizedMessage ?: "كلمة المرور غير صحيحة", Toast.LENGTH_LONG).show()
