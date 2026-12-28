@@ -78,6 +78,6 @@ dependencies {
 // canonical Maven Central endpoint instead of repo1.maven.org, which rate-limited
 // CI (HTTP 429) and caused Context-backed registry tests to fail before test code.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     systemProperty("robolectric.dependency.repo.id", "central")
 }
