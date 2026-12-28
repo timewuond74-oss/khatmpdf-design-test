@@ -350,20 +350,27 @@ internal fun AlertDialog.showStyled() {
     val positive: Button? = getButton(AlertDialog.BUTTON_POSITIVE)
     val negative: Button? = getButton(AlertDialog.BUTTON_NEGATIVE)
     val neutral: Button? = getButton(AlertDialog.BUTTON_NEUTRAL)
-    val bar = positive?.parent as? LinearLayout ?: return
-    val buttons = listOfNotNull(positive, negative, neutral).filter { it.visibility != View.GONE }
-    // الأزرار بعرض كامل، الأساسي أولاً
-    bar.removeAllViews()
-    bar.orientation = LinearLayout.VERTICAL
+    val bar = (positive ?: negative)?.parent as? LinearLayout ?: return
+
+    // الأزرار تبقى في صفها الأصلي بعرض متساوٍ: ترتيبها عمودياً كان يُخفي بعضها
+    for (i in 0 until bar.childCount) {
+        val child = bar.getChildAt(i)
+        if (child !is Button) child.visibility = View.GONE
+    }
     bar.gravity = Gravity.CENTER
-    bar.setPadding(px(20), px(6), px(20), px(18))
-    for (button in buttons) {
+    bar.setPadding(px(16), px(8), px(16), px(16))
+    for (button in listOfNotNull(positive, negative, neutral)) {
+        if (button.visibility == View.GONE) continue
         val main = button === positive
         val destructive = main && button.text.toString() == "حذف"
         button.isAllCaps = false
-        button.textSize = 15f
+        button.textSize = 14f
         button.typeface = Typeface.DEFAULT_BOLD
         button.gravity = Gravity.CENTER
+        button.maxLines = 2
+        button.minHeight = px(48)
+        button.minimumHeight = px(48)
+        button.setPadding(px(6), px(8), px(6), px(8))
         button.setTextColor(if (main) Color.WHITE else NAVY)
         button.background = rounded(
             when {
@@ -374,6 +381,9 @@ internal fun AlertDialog.showStyled() {
             14 * density
         )
         button.stateListAnimator = null
-        bar.addView(button, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8) })
+        button.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = px(4)
+            marginEnd = px(4)
+        }
     }
 }
