@@ -230,8 +230,12 @@ internal object ForensicResultDialog {
             rows.add("سبب الفشل" to (result.reason ?: "غير معروف"))
         }
         rows.add("مدة الفحص" to durationText(result.elapsedMillis))
+        // ترجيح من السجل بتوافق 61% فأكثر يُعرض كنجاح، مع بيان طريقة الاستخراج
+        val strong = verified == null && id != null && (result.signalAgreement ?: 0) >= 61
+        if (strong) rows.add(rows.size - 1, "طريقة الاستخراج" to "ترجيح من سجل المستلمين")
         when {
-            verified != null -> card(activity, GREEN, "✓", "تم استخراج البصمة الجنائية", rows, null)
+            verified != null || strong ->
+                card(activity, GREEN, "✓", "تم استخراج البصمة الجنائية", rows, null)
             id != null -> card(
                 activity, AMBER, "؟", "ترشيح غير مؤكد", rows,
                 "البصمة تالفة ولم تجتز التحقق. لا تعتمد على هذا الترشيح وحده دليلاً."
