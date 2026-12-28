@@ -139,7 +139,7 @@ class LicenseActivity : Activity() {
             hint = "الصق رمز الترخيص هنا..."
             minLines = 3
             maxLines = 5
-            gravity = Gravity.CENTER
+            centerText()
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 setColor(Color.rgb(248, 250, 252))

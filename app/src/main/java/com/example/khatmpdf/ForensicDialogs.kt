@@ -1,6 +1,7 @@
 package com.example.khatmpdf
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Dialog
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,14 +13,17 @@ import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -287,5 +291,89 @@ internal object ForensicResultDialog {
         val dialog = activity.cardDialog(scroll)
         close.setOnClickListener { dialog.dismiss() }
         dialog.showWide(activity)
+    }
+}
+
+/** توسيط النص والتلميح داخل حقل الإدخال. */
+internal fun EditText.centerText() {
+    gravity = Gravity.CENTER
+    textAlignment = View.TEXT_ALIGNMENT_CENTER
+}
+
+/** يعرض نافذة AlertDialog بالتصميم الموحد: بطاقة مستديرة وعنوان في الوسط وأزرار ملونة. */
+internal fun AlertDialog.showStyled() {
+    show()
+    val density = context.resources.displayMetrics.density
+    fun px(value: Int) = (value * density).toInt()
+
+    val card = rounded(Color.WHITE, 24 * density)
+    window?.setBackgroundDrawable(InsetDrawable(card, px(16)))
+    window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+
+    val titleId = context.resources.getIdentifier("alertTitle", "id", "android")
+    findViewById<TextView>(titleId)?.apply {
+        layoutParams = layoutParams.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
+        setSingleLine(false)
+        gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        textSize = 19f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(NAVY)
+    }
+    findViewById<TextView>(android.R.id.message)?.apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        textSize = 15f
+        setTextColor(MUTED)
+    }
+
+    fun styleInputs(view: View) {
+        if (view is EditText) {
+            view.centerText()
+            view.textSize = 16f
+            view.setTextColor(NAVY)
+            view.setHintTextColor(MUTED)
+            view.background = rounded(Color.rgb(248, 250, 252), 14 * density).apply {
+                setStroke(px(1), Color.rgb(148, 163, 184))
+            }
+            view.setPadding(px(14), px(12), px(14), px(12))
+            (view.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+                it.bottomMargin = px(10)
+                view.layoutParams = it
+            }
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) styleInputs(view.getChildAt(i))
+        }
+    }
+    window?.decorView?.let { styleInputs(it) }
+
+    val positive: Button? = getButton(AlertDialog.BUTTON_POSITIVE)
+    val negative: Button? = getButton(AlertDialog.BUTTON_NEGATIVE)
+    val neutral: Button? = getButton(AlertDialog.BUTTON_NEUTRAL)
+    val bar = positive?.parent as? LinearLayout ?: return
+    val buttons = listOfNotNull(positive, negative, neutral).filter { it.visibility != View.GONE }
+    // الأزرار بعرض كامل، الأساسي أولاً
+    bar.removeAllViews()
+    bar.orientation = LinearLayout.VERTICAL
+    bar.gravity = Gravity.CENTER
+    bar.setPadding(px(20), px(6), px(20), px(18))
+    for (button in buttons) {
+        val main = button === positive
+        val destructive = main && button.text.toString() == "حذف"
+        button.isAllCaps = false
+        button.textSize = 15f
+        button.typeface = Typeface.DEFAULT_BOLD
+        button.gravity = Gravity.CENTER
+        button.setTextColor(if (main) Color.WHITE else NAVY)
+        button.background = rounded(
+            when {
+                destructive -> Color.rgb(196, 48, 48)
+                main -> BLUE
+                else -> TRACK
+            },
+            14 * density
+        )
+        button.stateListAnimator = null
+        bar.addView(button, LinearLayout.LayoutParams(-1, px(48)).apply { topMargin = px(8) })
     }
 }

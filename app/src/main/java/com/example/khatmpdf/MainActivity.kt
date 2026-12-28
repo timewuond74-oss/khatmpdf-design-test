@@ -220,6 +220,7 @@ class MainActivity : Activity() {
         content.addView(sectionTitle("اسم المستلم").apply { setPadding(dp(2), dp(2), dp(2), dp(2)) })
         watermarkText = EditText(this).apply {
             textSize = 17f; setSingleLine(false); minLines = 1; maxLines = 2; hint = "اكتب اسم المستلم المسجل"; setPadding(dp(14), dp(10), dp(14), dp(10)); setBackgroundColor(Color.WHITE)
+            centerText()
         }
         content.addView(watermarkText, matchWrap())
         generateButton = primaryButton("إنشاء ومشاركة PDF")
@@ -287,7 +288,7 @@ class MainActivity : Activity() {
                 } catch (error: Exception) { password.error = error.localizedMessage ?: "تعذر إنشاء النسخة" }
             }
         }
-        dialog.show()
+        dialog.showStyled()
     }
 
     private fun importRecipientBackup() {
@@ -311,12 +312,12 @@ class MainActivity : Activity() {
                         val count = ForensicRecipientRegistry(this).restoreBackupJson(String(plain, Charsets.UTF_8))
                         postToUi { showRecipientRegistryScreen(); toast("تمت استعادة $count مستلماً مع الحفاظ على المعرفات") }
                     } catch (error: Exception) {
-                        postToUi { AlertDialog.Builder(this).setTitle("تعذرت الاستعادة").setMessage(error.localizedMessage ?: "ملف النسخة غير صالح").setPositiveButton("حسناً", null).show() }
+                        postToUi { AlertDialog.Builder(this).setTitle("تعذرت الاستعادة").setMessage(error.localizedMessage ?: "ملف النسخة غير صالح").setPositiveButton("حسناً", null).create().showStyled() }
                     }
                 }
             }
         }
-        dialog.show()
+        dialog.showStyled()
     }
 
     private fun showRecipientRegistryScreen(editing: ForensicRecipientRegistry.Recipient? = null) {
@@ -331,8 +332,8 @@ class MainActivity : Activity() {
         backupActions.addView(coloredSecondaryButton("استعادة نسخة", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply { setOnClickListener { importRecipientBackup() } }, LinearLayout.LayoutParams(0, dp(48), 1f))
         content.addView(backupActions, matchWrap())
         content.addView(TextView(this).apply { text = "عدد المستلمين: ${store.count()}"; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(20, 90, 70)); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(10)) }, matchWrap())
-        val nameInput = EditText(this).apply { hint = "اسم المستلم"; setSingleLine(true); setText(editing?.name.orEmpty()); textSize = 15f; setPadding(dp(10), dp(11), dp(10), dp(11)); background = roundedInputBackground() }
-        val phoneInput = EditText(this).apply { hint = "رقم الهاتف"; inputType = android.text.InputType.TYPE_CLASS_PHONE; setSingleLine(true); setText(editing?.phone.orEmpty()); textSize = 15f; setPadding(dp(10), dp(11), dp(10), dp(11)); background = roundedInputBackground() }
+        val nameInput = EditText(this).apply { hint = "اسم المستلم"; setSingleLine(true); setText(editing?.name.orEmpty()); textSize = 15f; setPadding(dp(10), dp(11), dp(10), dp(11)); background = roundedInputBackground(); centerText() }
+        val phoneInput = EditText(this).apply { hint = "رقم الهاتف"; inputType = android.text.InputType.TYPE_CLASS_PHONE; setSingleLine(true); setText(editing?.phone.orEmpty()); textSize = 15f; setPadding(dp(10), dp(11), dp(10), dp(11)); background = roundedInputBackground(); centerText() }
         val fields = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fields.addView(nameInput, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(6) }); fields.addView(phoneInput, LinearLayout.LayoutParams(0, dp(52), 1f))
         content.addView(fields, matchWrap())
@@ -379,7 +380,7 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity).setTitle("حذف المستلم").setMessage("سيُحذف ربط الاسم بالمعرف، ولن يُعاد استخدام هذا المعرف لاحقاً. هل تريد المتابعة؟").setNegativeButton("إلغاء", null).setPositiveButton("حذف") { _, _ ->
                         try { store.deleteRecipient(recipient.id); showRecipientRegistryScreen(); toast("تم حذف المستلم وحجز معرفه نهائياً") } catch (error: Exception) { toast(error.localizedMessage ?: "تعذر حذف المستلم") }
-                    }.show()
+                    }.create().showStyled()
                 }
             }, LinearLayout.LayoutParams(0, dp(40), 1f))
             card.addView(actions, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
@@ -412,7 +413,7 @@ class MainActivity : Activity() {
         content.addView(imagePreviewHint, LinearLayout.LayoutParams(-1, dp(26)).apply { bottomMargin = 0 })
 
         content.addView(sectionTitle("اسم المستلم").apply { setPadding(dp(2), dp(2), dp(2), dp(2)) })
-        watermarkText = EditText(this).apply { textSize = 17f; minLines = 1; maxLines = 2; hint = ""; setPadding(dp(14), dp(10), dp(14), dp(10)); setBackgroundColor(Color.WHITE) }
+        watermarkText = EditText(this).apply { textSize = 17f; minLines = 1; maxLines = 2; hint = ""; setPadding(dp(14), dp(10), dp(14), dp(10)); setBackgroundColor(Color.WHITE); centerText() }
         content.addView(watermarkText, matchWrap())
 
         imageProtectButton = primaryButton("إنشاء ومشاركة الصورة")
@@ -602,7 +603,7 @@ class MainActivity : Activity() {
         val enteredName = watermarkText.text?.toString().orEmpty()
         activeProtectionRecipient = ForensicRecipientRegistry(this).findByName(enteredName)
         if (activeProtectionRecipient != null) return true
-        AlertDialog.Builder(this).setTitle("اسم المستلم غير مسجل").setMessage("هذا الاسم غير موجود في سجل المستلمين. يرجى إضافته إلى السجل أولاً.").setPositiveButton("إدارة سجل المستلمين") { _, _ -> showRecipientRegistryScreen() }.setNegativeButton("حسناً", null).show()
+        AlertDialog.Builder(this).setTitle("اسم المستلم غير مسجل").setMessage("هذا الاسم غير موجود في سجل المستلمين. يرجى إضافته إلى السجل أولاً.").setPositiveButton("إدارة سجل المستلمين") { _, _ -> showRecipientRegistryScreen() }.setNegativeButton("حسناً", null).create().showStyled()
         watermarkText.error = "اسم غير مسجل"
         return false
     }
@@ -633,7 +634,7 @@ class MainActivity : Activity() {
                 protectedImageUri = output
                 postToUi { endProcessing(); toast("اكتمل الزرع التجريبي للمعرف ${recipient.id}"); shareImage(output) }
             } catch (error: OutOfMemoryError) { postToUi { showOutOfMemory("فشل زرع البصمة") } }
-            catch (error: Exception) { postToUi { endProcessing(); AlertDialog.Builder(this).setTitle("فشل زرع البصمة").setMessage(error.localizedMessage ?: "تعذر إنشاء الصورة المحمية").setPositiveButton("حسناً", null).show() } }
+            catch (error: Exception) { postToUi { endProcessing(); AlertDialog.Builder(this).setTitle("فشل زرع البصمة").setMessage(error.localizedMessage ?: "تعذر إنشاء الصورة المحمية").setPositiveButton("حسناً", null).create().showStyled() } }
             finally { source?.recycle(); marked?.recycle() }
         }
     }
@@ -712,7 +713,7 @@ class MainActivity : Activity() {
                 outputUri = uri
                 postToUi { endProcessing(); toast("اكتملت معالجة $pageCount صفحة. الملف الناتج PDF مصوّر."); shareOutput() }
             } catch (error: OutOfMemoryError) { postToUi { showOutOfMemory("فشل حماية ملف PDF") } }
-            catch (error: Exception) { postToUi { endProcessing(); AlertDialog.Builder(this).setTitle("فشل حماية ملف PDF").setMessage(error.localizedMessage ?: "تعذر إنشاء الملف المحمي").setPositiveButton("حسناً", null).show() } }
+            catch (error: Exception) { postToUi { endProcessing(); AlertDialog.Builder(this).setTitle("فشل حماية ملف PDF").setMessage(error.localizedMessage ?: "تعذر إنشاء الملف المحمي").setPositiveButton("حسناً", null).create().showStyled() } }
         }
     }
 
@@ -778,7 +779,7 @@ class MainActivity : Activity() {
     }
 
     private fun postToUi(block: () -> Unit) { runOnUiThread { if (isActivityAlive()) block() } }
-    private fun showOutOfMemory(title: String) { endProcessing(); AlertDialog.Builder(this).setTitle(title).setMessage("الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى.").setPositiveButton("حسناً", null).show() }
+    private fun showOutOfMemory(title: String) { endProcessing(); AlertDialog.Builder(this).setTitle(title).setMessage("الذاكرة غير كافية لمعالجة هذا الملف. جرّب ملفاً أصغر أو أغلق التطبيقات الأخرى.").setPositiveButton("حسناً", null).create().showStyled() }
     private fun toast(message: String) { if (isActivityAlive()) Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
 
     @Deprecated("Deprecated in Android API")

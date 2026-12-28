@@ -78,36 +78,30 @@ class LoginActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setPadding(dp(24), dp(16), dp(24), dp(16))
         }
         scroll.addView(root)
 
         // العناصر مباشرة على خلفية الشاشة دون بطاقة أو إطار
         val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
+        // حجم الأيقونة يتناسب مع ارتفاع الشاشة حتى تظهر الواجهة كلها دون سحب
+        val iconSize = dp((resources.configuration.screenHeightDp - 490).coerceIn(72, 180))
         card.addView(ImageView(this).apply {
             setImageResource(R.drawable.login_brand)
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(190), dp(190)).apply {
+        }, LinearLayout.LayoutParams(iconSize, iconSize).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(16)
+            bottomMargin = dp(10)
         })
 
         card.addView(TextView(this).apply {
             text = "حماية الصور والمستندات"
-            textSize = 26f
+            textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(16, 41, 66))
             gravity = Gravity.CENTER
         }, matchWrap().apply { bottomMargin = dp(2) })
-
-        card.addView(TextView(this).apply {
-            text = "Ameen Alkazme"
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(30, 95, 145))
-            gravity = Gravity.CENTER
-        }, matchWrap())
 
         val banner = TextView(this).apply {
             textSize = 15f
@@ -197,7 +191,7 @@ class LoginActivity : Activity() {
 
             val passInput = EditText(this).apply {
                 hint = "كلمة مرور النسخة الاحتياطية"
-                gravity = Gravity.CENTER
+                centerText()
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setSingleLine(true)
             }
@@ -219,7 +213,7 @@ class LoginActivity : Activity() {
                         Toast.makeText(this, e.localizedMessage ?: "كلمة المرور غير صحيحة", Toast.LENGTH_LONG).show()
                     }
                 }
-                .show()
+                .create().showStyled()
         } catch (e: Exception) {
             Toast.makeText(this, e.localizedMessage ?: "ملف النسخة الاحتياطية غير صالح", Toast.LENGTH_LONG).show()
         }
@@ -269,7 +263,7 @@ class LoginActivity : Activity() {
                 }
             }
             .setNegativeButton("إلغاء", null)
-            .show()
+            .create().showStyled()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -286,7 +280,7 @@ class LoginActivity : Activity() {
 
     private fun loginField(hintText: String, iconRes: Int) = EditText(this).apply {
         hint = hintText
-        gravity = Gravity.CENTER
+        centerText()
         setSingleLine(true)
         textSize = 17f
         minHeight = dp(52)
