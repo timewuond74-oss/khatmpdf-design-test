@@ -107,6 +107,7 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 901)
         }
+        AppStorageManager.requestStoragePermissionIfNeeded(this)
     }
 
     private fun isActivityAlive(): Boolean = !isFinishing && !isDestroyed
@@ -166,6 +167,14 @@ class MainActivity : Activity() {
         super.onResume()
         if (::licenseStore.isInitialized && !licenseStore.status().active) {
             redirectToLicenseScreen()
+        }
+        AppStorageManager.ensureAppDirectories(this)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == AppStorageManager.STORAGE_PERM_CODE) {
+            AppStorageManager.ensureAppDirectories(this)
         }
     }
 
@@ -284,10 +293,7 @@ class MainActivity : Activity() {
                     pendingRecipientBackup = RecipientBackupCrypto.encrypt(json.toByteArray(Charsets.UTF_8), pass.toCharArray())
                     dialog.dismiss()
                     AutoBackupManager.rememberPassword(this, pass)
-                    // أندرويد 9 يحتاج إذن التخزين لحفظ النسخة التلقائية
-                    if (android.os.Build.VERSION.SDK_INT <= 28 &&
-                        checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                    ) requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 902)
+                    AppStorageManager.requestStoragePermissionIfNeeded(this)
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "application/octet-stream"; putExtra(Intent.EXTRA_TITLE, "recipient_registry_backup.krb") }
                     startActivityForResult(intent, EXPORT_RECIPIENT_BACKUP)
                 } catch (error: Exception) { password.error = error.localizedMessage ?: "تعذر إنشاء النسخة" }

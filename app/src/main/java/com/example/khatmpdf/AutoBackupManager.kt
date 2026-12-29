@@ -1,11 +1,6 @@
 package com.example.khatmpdf
 
-import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -22,8 +17,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 internal object AutoBackupManager {
-    private const val ROOT_FOLDER = "حماية الصور والمستندات"
-    private const val BACKUP_SUBFOLDER = "النسخ الاحتياطي"
+    private const val BACKUP_SUBFOLDER = AppStorageManager.BACKUP_SUBFOLDER
     private const val SCHEMA_VERSION = 2
 
     private const val PREFS = "khatm_auto_backup"
@@ -135,6 +129,7 @@ internal object AutoBackupManager {
     }
 
     private fun writeEncryptedBackup(context: Context) {
+        if (!AppStorageManager.hasStoragePermission(context)) return
         val password = storedPassword(context) ?: return
         val count = ForensicRecipientRegistry(context).count()
         if (count == 0) return
@@ -149,51 +144,14 @@ internal object AutoBackupManager {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val previous = prefs.getString(KEY_LAST_FILE, null)
 
-        // تُكتب النسخة الجديدة كاملةً أولاً، ولا يُحذف ما قبلها إلا بعد نجاحها
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = context.contentResolver
-            val collection = MediaStore.Files.getContentUri("external")
-            val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/$ROOT_FOLDER/$BACKUP_SUBFOLDER/"
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(collection, values) ?: return
-            try {
-                resolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
-                    ?: throw IllegalStateException("تعذر فتح ملف النسخة")
-                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            } catch (error: Exception) {
-                resolver.delete(uri, null, null)
-                throw error
-            }
-            prefs.edit().putString(KEY_LAST_FILE, fileName).apply()
-            val newId = ContentUris.parseId(uri)
-            val obsolete = mutableListOf<Long>()
-            resolver.query(
-                collection,
-                arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
-                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(relativePath), null
-            )?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(0)
-                    if (id != newId && isObsolete(cursor.getString(1).orEmpty(), previous, count)) obsolete.add(id)
-                }
-            }
-            obsolete.forEach { resolver.delete(ContentUris.withAppendedId(collection, it), null, null) }
-        } else {
-            val dir = File(Environment.getExternalStorageDirectory(), "$ROOT_FOLDER/$BACKUP_SUBFOLDER")
-            if (!dir.exists() && !dir.mkdirs()) return
-            val target = File(dir, fileName)
-            val temporary = File(dir, "$fileName.tmp")
-            FileOutputStream(temporary).use { it.write(bytes) }
-            if (!temporary.renameTo(target)) return
-            prefs.edit().putString(KEY_LAST_FILE, fileName).apply()
-            dir.listFiles()?.forEach {
-                if (it.name != fileName && isObsolete(it.name, previous, count)) it.delete()
-            }
+        val dir = AppStorageManager.getSubfolder(BACKUP_SUBFOLDER)
+        val target = File(dir, fileName)
+        val temporary = File(dir, "$fileName.tmp")
+        FileOutputStream(temporary).use { it.write(bytes) }
+        if (!temporary.renameTo(target)) return
+        prefs.edit().putString(KEY_LAST_FILE, fileName).apply()
+        dir.listFiles()?.forEach {
+            if (it.name != fileName && isObsolete(it.name, previous, count)) it.delete()
         }
     }
 }
