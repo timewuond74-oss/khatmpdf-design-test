@@ -24,10 +24,6 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * Standalone UI & execution helper for comparing a cropped screenshot against
- * a protected reference PDF in the `fix-spatial-engine-review` branch.
- */
 internal object CroppedComparisonManager {
     const val REQ_PICK_REF_PDF = 113
     const val REQ_PICK_CROPPED_SHOT = 114
@@ -79,10 +75,13 @@ internal object CroppedComparisonManager {
         }
     }
 
-    fun showScreen(activity: Activity, reset: Boolean = true, onBackHome: () -> Unit) {
+    fun showScreen(activity: Activity, reset: Boolean = true, initialShotUri: Uri? = null, onBackHome: () -> Unit) {
         if (reset) {
             refPdfUri = null
             shotUri = null
+        }
+        if (initialShotUri != null) {
+            shotUri = initialShotUri
         }
 
         val density = activity.resources.displayMetrics.density

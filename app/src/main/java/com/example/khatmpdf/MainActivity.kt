@@ -98,7 +98,12 @@ class MainActivity : Activity() {
         licenseStore = LicenseStore(this)
         pendingRecipientBackup = savedInstanceState?.getByteArray(STATE_PENDING_BACKUP)
         if (licenseStore.status().active) {
-            if (savedInstanceState == null) showHome() else restoreScreenState(savedInstanceState)
+            if (savedInstanceState == null) {
+                showHome()
+                handleIncomingSharedFile(intent)
+            } else {
+                restoreScreenState(savedInstanceState)
+            }
         } else {
             redirectToLicenseScreen()
         }
@@ -108,6 +113,115 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 901)
         }
         AppStorageManager.requestStoragePermissionIfNeeded(this)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::licenseStore.isInitialized && licenseStore.status().active) {
+            handleIncomingSharedFile(intent)
+        }
+    }
+
+    private fun handleIncomingSharedFile(intent: Intent?) {
+        if (intent == null) return
+        @Suppress("DEPRECATION")
+        val sharedUri = intent.getParcelableExtra<Uri>(LoginActivity.EXTRA_SHARED_URI)
+            ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            ?: return
+        val passedMime = intent.getStringExtra(LoginActivity.EXTRA_SHARED_MIME)
+        intent.removeExtra(LoginActivity.EXTRA_SHARED_URI)
+        intent.removeExtra(LoginActivity.EXTRA_SHARED_MIME)
+
+        val mime = (passedMime ?: contentResolver.getType(sharedUri)).orEmpty().lowercase()
+        val displayName = queryDisplayName(sharedUri) ?: "ملف مشارك"
+        val lowerName = displayName.lowercase()
+        val isPdf = mime == "application/pdf" || lowerName.endsWith(".pdf")
+        val isImage = mime.startsWith("image/") ||
+            lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") ||
+            lowerName.endsWith(".png") || lowerName.endsWith(".webp")
+
+        if (!isPdf && !isImage) {
+            toast("يرجى مشاركة صورة أو ملف PDF صالح")
+            return
+        }
+
+        showSharedRoutingDialog(sharedUri, displayName, isPdf)
+    }
+
+    private fun showSharedRoutingDialog(uri: Uri, displayName: String, isPdf: Boolean) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(10), dp(20), dp(8))
+        }
+
+        layout.addView(TextView(this).apply {
+            text = "الملف: $displayName"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(27, 42, 72))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(12))
+        }, matchWrap())
+
+        lateinit var dialog: AlertDialog
+
+        if (isPdf) {
+            layout.addView(primaryButton("حماية ملف").apply {
+                setOnClickListener {
+                    dialog.dismiss()
+                    buildPdfScreen()
+                    inputUri = uri
+                    selectedName = displayName
+                    selectedNameLabel.text = "اسم الملف: $selectedName"
+                    previewHint.text = "جارٍ إنشاء المعاينة..."
+                    refreshPreview()
+                }
+            }, matchWrap())
+        } else {
+            layout.addView(primaryButton("حماية صورة").apply {
+                setOnClickListener {
+                    dialog.dismiss()
+                    buildImagesScreen()
+                    selectedImageUris.clear()
+                    selectedImageUris.add(uri)
+                    selectedImageName = displayName
+                    selectedImageNameLabel.text = "اسم الصورة: $selectedImageName"
+                    refreshImagePreview()
+                }
+            }, matchWrap())
+        }
+
+        layout.addView(coloredSecondaryButton("فحص صورة/ملف محمي", "#0099CC", "#0077A3", "#005C80", Color.WHITE).apply {
+            setOnClickListener {
+                dialog.dismiss()
+                if (isPdf) {
+                    processForensicPdfScan(uri)
+                } else {
+                    processForensicImageScan(uri, screenshotMode = false, fallbackToScreenshot = true)
+                }
+            }
+        }, matchWrap())
+
+        if (!isPdf) {
+            layout.addView(coloredSecondaryButton("اختيار صورة اللقطة المقصوصة", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
+                setOnClickListener {
+                    dialog.dismiss()
+                    currentScreen = "cropped_comparison"
+                    CroppedComparisonManager.showScreen(this@MainActivity, reset = true, initialShotUri = uri) {
+                        showHome()
+                    }
+                }
+            }, matchWrap())
+        }
+
+        dialog = AlertDialog.Builder(this)
+            .setTitle("اختر الإجراء المطلوب للملف")
+            .setView(layout)
+            .setNegativeButton("إلغاء", null)
+            .create()
+        dialog.showStyled()
     }
 
     private fun isActivityAlive(): Boolean = !isFinishing && !isDestroyed

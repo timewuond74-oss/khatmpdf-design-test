@@ -3,6 +3,7 @@ package com.example.khatmpdf
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
@@ -37,15 +38,20 @@ class LoginActivity : Activity() {
     private lateinit var licenseStore: LicenseStore
     private var biometricCancellationSignal: CancellationSignal? = null
     private var btnFingerprintView: LinearLayout? = null
+    private var incomingShareUri: Uri? = null
+    private var incomingShareMime: String? = null
 
     companion object {
         private const val REQ_RESTORE_BACKUP = 201
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+        const val EXTRA_SHARED_URI = "extra_shared_uri"
+        const val EXTRA_SHARED_MIME = "extra_shared_mime"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        extractIncomingShare(intent)
 
         licenseStore = LicenseStore(this)
         val status = licenseStore.status()
@@ -70,6 +76,33 @@ class LoginActivity : Activity() {
         }
 
         buildLoginUI(prefs, status)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractIncomingShare(intent)
+    }
+
+    private fun extractIncomingShare(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        if (action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            if (uri != null) {
+                incomingShareUri = uri
+                incomingShareMime = intent.type ?: contentResolver.getType(uri)
+            }
+        } else if (action == Intent.ACTION_VIEW) {
+            val uri = intent.data
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            if (uri != null) {
+                incomingShareUri = uri
+                incomingShareMime = intent.type ?: contentResolver.getType(uri)
+            }
+        }
     }
 
     override fun onResume() {
@@ -124,6 +157,17 @@ class LoginActivity : Activity() {
             setTextColor(Color.rgb(16, 41, 66))
             gravity = Gravity.CENTER
         }, matchWrap().apply { bottomMargin = dp(2) })
+
+        if (incomingShareUri != null) {
+            card.addView(TextView(this).apply {
+                text = "سجّل الدخول للمتابعة مع الملف المُشارك"
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(29, 78, 216))
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+            }, matchWrap())
+        }
 
         val banner = TextView(this).apply {
             textSize = 15f
@@ -217,7 +261,15 @@ class LoginActivity : Activity() {
     }
 
     private fun openMainScreen() {
-        startActivity(Intent(this, MainActivity::class.java))
+        val nextIntent = Intent(this, MainActivity::class.java).apply {
+            incomingShareUri?.let { uri ->
+                putExtra(EXTRA_SHARED_URI, uri)
+                putExtra(EXTRA_SHARED_MIME, incomingShareMime)
+                clipData = ClipData.newRawUri("shared_file", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        startActivity(nextIntent)
         finish()
     }
 
