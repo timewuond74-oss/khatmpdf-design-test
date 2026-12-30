@@ -207,7 +207,7 @@ class LoginActivity : Activity() {
         fieldsColumn.addView(etPass, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         credentialsRow.addView(fieldsColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = dp(12)
+            marginEnd = dp(10)
         })
 
         val isBioEnabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, true)
@@ -216,7 +216,7 @@ class LoginActivity : Activity() {
         }
         btnFingerprintView = btnFingerprint
         updateFingerprintButtonState(isBioEnabled)
-        credentialsRow.addView(btnFingerprint, LinearLayout.LayoutParams(dp(92), dp(114)))
+        credentialsRow.addView(btnFingerprint, LinearLayout.LayoutParams(dp(64), dp(80)))
 
         card.addView(credentialsRow, matchWrap().apply { topMargin = dp(10); bottomMargin = dp(4) })
 
@@ -373,19 +373,19 @@ class LoginActivity : Activity() {
             isClickable = true
             isFocusable = true
             background = stateBg
-            elevation = dp(4).toFloat()
-            setPadding(dp(8), dp(10), dp(8), dp(10))
+            elevation = dp(3).toFloat()
+            setPadding(dp(5), dp(6), dp(5), dp(6))
 
             addView(ImageView(this@LoginActivity).apply {
                 setImageResource(R.drawable.ic_fingerprint)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(dp(46), dp(46)).apply {
-                bottomMargin = dp(6)
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+                bottomMargin = dp(4)
             })
 
             addView(TextView(this@LoginActivity).apply {
                 text = "البصمة"
-                textSize = 13f
+                textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
@@ -401,18 +401,18 @@ class LoginActivity : Activity() {
     ): LayerDrawable {
         val edge = GradientDrawable().apply {
             setColor(Color.parseColor(edgeColor))
-            cornerRadius = dp(20).toFloat()
+            cornerRadius = dp(16).toFloat()
         }
         val face = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.parseColor(topColor), Color.parseColor(bottomColor))
         ).apply {
-            cornerRadius = dp(20).toFloat()
+            cornerRadius = dp(16).toFloat()
             setStroke(dp(2), Color.parseColor(ringColor))
         }
         return LayerDrawable(arrayOf(edge, face)).apply {
             setLayerInset(0, 0, 0, 0, 0)
-            setLayerInset(1, dp(1), dp(1), dp(1), dp(4))
+            setLayerInset(1, dp(1), dp(1), dp(1), dp(3))
         }
     }
 
