@@ -216,7 +216,7 @@ class LoginActivity : Activity() {
         }
         btnFingerprintView = btnFingerprint
         updateFingerprintButtonState(isBioEnabled)
-        credentialsRow.addView(btnFingerprint, LinearLayout.LayoutParams(dp(64), dp(80)))
+        credentialsRow.addView(btnFingerprint, LinearLayout.LayoutParams(dp(56), dp(56)))
 
         card.addView(credentialsRow, matchWrap().apply { topMargin = dp(10); bottomMargin = dp(4) })
 
@@ -352,15 +352,11 @@ class LoginActivity : Activity() {
     private fun buildFingerprintButton(): LinearLayout {
         val normalBg = createFingerprintCardDrawable(
             topColor = "#1E3A8A",
-            bottomColor = "#0F2557",
-            edgeColor = "#091738",
-            ringColor = "#60A5FA"
+            bottomColor = "#0F2557"
         )
         val pressedBg = createFingerprintCardDrawable(
             topColor = "#172E6E",
-            bottomColor = "#0B1B40",
-            edgeColor = "#060F26",
-            ringColor = "#93C5FD"
+            bottomColor = "#0B1B40"
         )
         val stateBg = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressedBg)
@@ -374,45 +370,24 @@ class LoginActivity : Activity() {
             isFocusable = true
             background = stateBg
             elevation = dp(3).toFloat()
-            setPadding(dp(5), dp(6), dp(5), dp(6))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
 
             addView(ImageView(this@LoginActivity).apply {
                 setImageResource(R.drawable.ic_fingerprint)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
-                bottomMargin = dp(4)
-            })
-
-            addView(TextView(this@LoginActivity).apply {
-                text = "البصمة"
-                textSize = 11f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }, LinearLayout.LayoutParams(dp(34), dp(34)))
         }
     }
 
     private fun createFingerprintCardDrawable(
         topColor: String,
-        bottomColor: String,
-        edgeColor: String,
-        ringColor: String
-    ): LayerDrawable {
-        val edge = GradientDrawable().apply {
-            setColor(Color.parseColor(edgeColor))
-            cornerRadius = dp(16).toFloat()
-        }
-        val face = GradientDrawable(
+        bottomColor: String
+    ): GradientDrawable {
+        return GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.parseColor(topColor), Color.parseColor(bottomColor))
         ).apply {
             cornerRadius = dp(16).toFloat()
-            setStroke(dp(2), Color.parseColor(ringColor))
-        }
-        return LayerDrawable(arrayOf(edge, face)).apply {
-            setLayerInset(0, 0, 0, 0, 0)
-            setLayerInset(1, dp(1), dp(1), dp(1), dp(3))
         }
     }
 
