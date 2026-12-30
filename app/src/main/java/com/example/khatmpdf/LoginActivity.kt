@@ -352,11 +352,13 @@ class LoginActivity : Activity() {
     private fun buildFingerprintButton(): LinearLayout {
         val normalBg = createFingerprintCardDrawable(
             topColor = "#1E3A8A",
-            bottomColor = "#0F2557"
+            bottomColor = "#0F2557",
+            ringColor = "#60A5FA"
         )
         val pressedBg = createFingerprintCardDrawable(
             topColor = "#172E6E",
-            bottomColor = "#0B1B40"
+            bottomColor = "#0B1B40",
+            ringColor = "#93C5FD"
         )
         val stateBg = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressedBg)
@@ -381,13 +383,15 @@ class LoginActivity : Activity() {
 
     private fun createFingerprintCardDrawable(
         topColor: String,
-        bottomColor: String
+        bottomColor: String,
+        ringColor: String
     ): GradientDrawable {
         return GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.parseColor(topColor), Color.parseColor(bottomColor))
         ).apply {
             cornerRadius = dp(16).toFloat()
+            setStroke(dp(2), Color.parseColor(ringColor))
         }
     }
 
