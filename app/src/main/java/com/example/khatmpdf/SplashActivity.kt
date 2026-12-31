@@ -1,415 +1,407 @@
 package com.example.khatmpdf
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
-import androidx.core.content.res.ResourcesCompat
-import kotlinx.coroutines.delay
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.widget.ImageView
+import android.widget.LinearLayout
 
-class SplashActivity : ComponentActivity() {
+class SplashActivity : Activity() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var navigated = false
+
+    private val goNextRunnable = Runnable {
+        proceedToLogin()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        window.statusBarColor = Color.parseColor("#071124")
+        window.navigationBarColor = Color.parseColor("#0B1B3A")
 
-        setContent {
-            Surface(modifier = Modifier.fillMaxSize()) {
-                SplashScreenContent(
-                    onFinish = {
-                        val nextIntent = Intent(this, LoginActivity::class.java).apply {
-                            intent?.let { incoming ->
-                                action = incoming.action
-                                type = incoming.type
-                                data = incoming.data
-                                incoming.extras?.let { putExtras(it) }
-                                clipData = incoming.clipData
-                                addFlags(incoming.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                        }
-                        startActivity(nextIntent)
-                        finish()
-                    }
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(28), dp(24), dp(28))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.parseColor("#071124"),
+                    Color.parseColor("#0E2247"),
+                    Color.parseColor("#091630")
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun SplashScreenContent(onFinish: () -> Unit) {
-    var startAnim by remember { mutableStateOf(false) }
-
-    val imageScale by animateFloatAsState(
-        targetValue = if (startAnim) 1f else 0.85f,
-        animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing),
-        label = "imageScale"
-    )
-    val imageAlpha by animateFloatAsState(
-        targetValue = if (startAnim) 1f else 0f,
-        animationSpec = tween(durationMillis = 700),
-        label = "imageAlpha"
-    )
-    val textAlpha by animateFloatAsState(
-        targetValue = if (startAnim) 1f else 0f,
-        animationSpec = tween(durationMillis = 900, delayMillis = 250),
-        label = "textAlpha"
-    )
-
-    LaunchedEffect(Unit) {
-        startAnim = true
-        delay(3000L)
-        onFinish()
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF060B19),
-                        Color(0xFF0E1A36),
-                        Color(0xFF070D1D)
-                    )
-                )
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .scale(imageScale)
-                    .alpha(imageAlpha)
-                    .size(210.dp)
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = RoundedCornerShape(32.dp),
-                        spotColor = Color(0xFFD97706),
-                        ambientColor = Color(0xFF1E3A8A)
-                    )
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xFFFDE68A),
-                                Color(0xFFD97706),
-                                Color(0xFF92400E)
-                            )
-                        ),
-                        shape = RoundedCornerShape(32.dp)
-                    )
-                    .padding(3.dp)
-                    .clip(RoundedCornerShape(29.dp))
-                    .border(
-                        width = 1.dp,
-                        color = Color.White.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(29.dp)
-                    )
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.splash_brand),
-                    contentDescription = "Ameen Alkazme",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            ThreeDText(
-                text = "Ameen Alkazme",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .alpha(textAlpha)
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            ThreeDArabicSubtitleSplash(
-                text = "حماية الصور والمستندات",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .alpha(textAlpha)
             )
         }
-    }
-}
 
-@Composable
-fun ThreeDText(
-    text: String,
-    modifier: Modifier = Modifier
-) {
-    val density = LocalDensity.current
-    val textSizePx = with(density) { 34.dp.toPx() }
-
-    Canvas(modifier = modifier) {
-        val centerX = size.width / 2f
-        val baselineY = size.height * 0.72f
-
-        drawIntoCanvas { canvas ->
-            val nativeCanvas = canvas.nativeCanvas
-
-            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = textSizePx
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                color = Color(0x66F59E0B).toArgb()
-                maskFilter = BlurMaskFilter(22f, BlurMaskFilter.Blur.NORMAL)
-            }
-            nativeCanvas.drawText(text, centerX, baselineY + 6f, glowPaint)
-
-            val depthLayers = 10
-            for (i in depthLayers downTo 1) {
-                val ratio = i.toFloat() / depthLayers
-                val layerColor = interpolateColor(
-                    start = Color(0xFF451A03),
-                    end = Color(0xFFB45309),
-                    fraction = 1f - ratio
+        // إطار الصورة بتوهج سيبراني أزرق مع لمسة ذهبية أنيقة
+        val imageFrame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.parseColor("#38BDF8"),
+                    Color.parseColor("#1D4ED8"),
+                    Color.parseColor("#D97706")
                 )
-                val depthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textAlign = Paint.Align.CENTER
-                    textSize = textSizePx
-                    typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                    color = layerColor.toArgb()
-                }
-                nativeCanvas.drawText(
-                    text,
-                    centerX + (i * 0.9f),
-                    baselineY + (i * 1.35f),
-                    depthPaint
-                )
+            ).apply {
+                cornerRadius = dp(28).toFloat()
             }
-
-            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = textSizePx
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                style = Paint.Style.STROKE
-                strokeWidth = 3.5f
-                color = Color(0xFF78350F).toArgb()
-            }
-            nativeCanvas.drawText(text, centerX, baselineY, strokePaint)
-
-            val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = textSizePx
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                shader = LinearGradient(
-                    0f,
-                    baselineY - textSizePx * 0.85f,
-                    0f,
-                    baselineY + 8f,
-                    intArrayOf(
-                        Color(0xFFFFFBEB).toArgb(),
-                        Color(0xFFFDE68A).toArgb(),
-                        Color(0xFFF59E0B).toArgb(),
-                        Color(0xFFB45309).toArgb(),
-                        Color(0xFFFEF3C7).toArgb()
-                    ),
-                    floatArrayOf(0f, 0.28f, 0.58f, 0.82f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            nativeCanvas.drawText(text, centerX, baselineY, facePaint)
-
-            val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = textSizePx
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                color = Color.White.copy(alpha = 0.55f).toArgb()
-            }
-            nativeCanvas.drawText(text, centerX - 0.6f, baselineY - 1.2f, highlightPaint)
+            elevation = dp(14).toFloat()
+            alpha = 0f
+            scaleX = 0.86f
+            scaleY = 0.86f
         }
-    }
-}
 
-@Composable
-fun ThreeDArabicSubtitleSplash(
-    text: String,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val textSizePx = with(density) { 21.dp.toPx() }
+        val screenMin = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        val imageSize = (screenMin * 0.68f).toInt().coerceIn(dp(220), dp(330))
 
-    val customTypeface = remember {
-        loadFontSafely(
-            context,
+        val splashImage = ImageView(this).apply {
+            setImageResource(R.drawable.splash_brand)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0B1B3A"))
+                cornerRadius = dp(24).toFloat()
+            }
+            clipToOutline = true
+        }
+        imageFrame.addView(splashImage, LinearLayout.LayoutParams(imageSize, imageSize))
+        root.addView(
+            imageFrame,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(26)
+            }
+        )
+
+        // اسم Ameen Alkazme بتصميم 3D ذهبي معدني احترافي
+        val name3DView = ThreeDNameView(this, "Ameen Alkazme").apply {
+            alpha = 0f
+            translationY = dp(28).toFloat()
+        }
+        root.addView(
+            name3DView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(68)
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        )
+
+        // عبارة "حماية الصور والمستندات" بخط arialbd بشكل 3D ذهبي معدني متناسق
+        val arialBoldTypeface = loadCustomFont(
+            this,
             listOf("arialbd.ttf", "arialbd.otf"),
             Typeface.create("sans-serif", Typeface.BOLD)
         )
+        val subtitle3DView = ThreeDSubtitleView(
+            context = this,
+            label = "حماية الصور والمستندات",
+            customTypeface = arialBoldTypeface
+        ).apply {
+            alpha = 0f
+            translationY = dp(18).toFloat()
+        }
+        root.addView(
+            subtitle3DView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(50)
+            )
+        )
+
+        setContentView(root)
+
+        // حركات دخول انسيابية احترافية
+        imageFrame.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(750L)
+            .setInterpolator(OvershootInterpolator(1.08f))
+            .start()
+
+        name3DView.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(260L)
+            .setDuration(700L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        subtitle3DView.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setStartDelay(450L)
+            .setDuration(600L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        // مدة شاشة البداية 3 ثوانٍ
+        handler.postDelayed(goNextRunnable, 3000L)
     }
 
-    Canvas(modifier = modifier) {
-        val centerX = size.width / 2f
-        val baselineY = size.height * 0.72f
-
-        drawIntoCanvas { canvas ->
-            val nativeCanvas = canvas.nativeCanvas
-
-            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = textSizePx
-                typeface = customTypeface
-                color = Color(0x55F59E0B).toArgb()
-                maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL)
+    private fun proceedToLogin() {
+        if (navigated || isFinishing) return
+        navigated = true
+        val loginIntent = Intent(this, LoginActivity::class.java).apply {
+            val incoming = intent
+            if (incoming != null && (incoming.action == Intent.ACTION_SEND || incoming.action == Intent.ACTION_VIEW)) {
+                action = incoming.action
+                type = incoming.type
+                data = incoming.data
+                clipData = incoming.clipData
+                incoming.extras?.let { putExtras(it) }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            nativeCanvas.drawText(text, centerX, baselineY + 4f, glowPaint)
+        }
+        startActivity(loginIntent)
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        finish()
+    }
 
-            val depthLayers = 7
-            for (i in depthLayers downTo 1) {
-                val ratio = i.toFloat() / depthLayers
-                val layerColor = interpolateColor(
-                    start = Color(0xFF291202),
-                    end = Color(0xFF92400E),
-                    fraction = 1f - ratio
-                )
-                val depthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textAlign = Paint.Align.CENTER
-                    textSize = textSizePx
-                    typeface = customTypeface
-                    color = layerColor.toArgb()
+    override fun onDestroy() {
+        handler.removeCallbacks(goNextRunnable)
+        super.onDestroy()
+    }
+
+    private fun loadCustomFont(
+        context: Context,
+        assetNames: List<String>,
+        fallback: Typeface
+    ): Typeface {
+        val resBaseName = assetNames.first().substringBeforeLast(".")
+        val resId = context.resources.getIdentifier(resBaseName, "font", context.packageName)
+        if (resId != 0) {
+            try {
+                val typedValue = TypedValue()
+                context.resources.getValue(resId, typedValue, true)
+                if (typedValue.string != null) {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        context.resources.getFont(resId)?.let { return it }
+                    }
                 }
-                nativeCanvas.drawText(
-                    text,
-                    centerX + (i * 0.7f),
-                    baselineY + (i * 1.1f),
-                    depthPaint
-                )
+            } catch (_: Exception) {
+            }
+        }
+        for (name in assetNames) {
+            try {
+                return Typeface.createFromAsset(context.assets, name)
+            } catch (_: Exception) {
+            }
+            try {
+                return Typeface.createFromAsset(context.assets, "fonts/$name")
+            } catch (_: Exception) {
+            }
+        }
+        return fallback
+    }
+
+    /**
+     * مكوّن رسم مخصص لعرض الاسم بتأثير ثلاثي الأبعاد ذهبي معدني
+     */
+    private class ThreeDNameView(context: Context, private val label: String) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val extrudePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        }
+        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            color = Color.argb(175, 255, 251, 235)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (width <= 0 || height <= 0) return
+
+            var textSizePx = 36f * density
+            facePaint.textSize = textSizePx
+            val maxTextWidth = width * 0.92f
+            val measured = facePaint.measureText(label)
+            if (measured > maxTextWidth && measured > 0f) {
+                textSizePx *= (maxTextWidth / measured)
             }
 
-            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = textSizePx
-                typeface = customTypeface
-                style = Paint.Style.STROKE
-                strokeWidth = 2.6f
-                color = Color(0xFF451A03).toArgb()
-            }
-            nativeCanvas.drawText(text, centerX, baselineY, strokePaint)
+            extrudePaint.textSize = textSizePx
+            strokePaint.textSize = textSizePx
+            facePaint.textSize = textSizePx
+            highlightPaint.textSize = textSizePx
+            strokePaint.strokeWidth = 2.2f * density
 
-            val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = textSizePx
-                typeface = customTypeface
-                shader = LinearGradient(
-                    0f,
-                    baselineY - textSizePx * 0.85f,
-                    0f,
-                    baselineY + 6f,
-                    intArrayOf(
-                        Color(0xFFFFFFFF).toArgb(),
-                        Color(0xFFFDE68A).toArgb(),
-                        Color(0xFFF59E0B).toArgb(),
-                        Color(0xFFFEF3C7).toArgb()
-                    ),
-                    floatArrayOf(0f, 0.35f, 0.75f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            nativeCanvas.drawText(text, centerX, baselineY, facePaint)
+            val cx = width / 2f
+            val fm = facePaint.fontMetrics
+            val baseline = (height / 2f) - ((fm.ascent + fm.descent) / 2f)
 
-            val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textAlign = Paint.Align.CENTER
-                textSize = textSizePx
-                typeface = customTypeface
-                color = Color.White.copy(alpha = 0.45f).toArgb()
+            extrudePaint.setShadowLayer(14f * density, 0f, 8f * density, Color.argb(200, 12, 6, 0))
+            extrudePaint.color = Color.parseColor("#1A0D00")
+            canvas.drawText(label, cx + 4.5f * density, baseline + 5.5f * density, extrudePaint)
+            extrudePaint.clearShadowLayer()
+
+            val layers = 10
+            for (i in layers downTo 1) {
+                val ratio = i.toFloat() / layers.toFloat()
+                val dx = i * 0.42f * density
+                val dy = i * 0.52f * density
+                val r = (78 + (92 * (1f - ratio))).toInt()
+                val g = (42 + (68 * (1f - ratio))).toInt()
+                val b = (6 + (16 * (1f - ratio))).toInt()
+                extrudePaint.color = Color.rgb(r, g, b)
+                canvas.drawText(label, cx + dx, baseline + dy, extrudePaint)
             }
-            nativeCanvas.drawText(text, centerX - 0.5f, baselineY - 0.9f, highlightPaint)
+
+            strokePaint.color = Color.parseColor("#451A03")
+            canvas.drawText(label, cx, baseline, strokePaint)
+
+            canvas.drawText(label, cx - 0.6f * density, baseline - 0.8f * density, highlightPaint)
+
+            facePaint.shader = LinearGradient(
+                0f,
+                baseline + fm.ascent,
+                0f,
+                baseline + fm.descent,
+                intArrayOf(
+                    Color.parseColor("#FFFBEB"),
+                    Color.parseColor("#FDE047"),
+                    Color.parseColor("#D97706"),
+                    Color.parseColor("#FEF08A")
+                ),
+                floatArrayOf(0f, 0.40f, 0.68f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawText(label, cx, baseline, facePaint)
         }
     }
-}
 
-private fun loadFontSafely(
-    context: Context,
-    assetNames: List<String>,
-    fallback: Typeface
-): Typeface {
-    val resBaseName = assetNames.first().substringBeforeLast(".")
-    val resId = context.resources.getIdentifier(resBaseName, "font", context.packageName)
-    if (resId != 0) {
-        try {
-            val typedValue = TypedValue()
-            context.resources.getValue(resId, typedValue, true)
-            if (typedValue.string != null) {
-                ResourcesCompat.getFont(context, resId)?.let { return it }
+    /**
+     * مكوّن رسم مخصص لعرض عبارة "حماية الصور والمستندات" بخط arialbd وتأثير 3D ذهبي معدني متناسق
+     */
+    private class ThreeDSubtitleView(
+        context: Context,
+        private val label: String,
+        customTypeface: Typeface
+    ) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val extrudePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = customTypeface
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = customTypeface
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = customTypeface
+        }
+        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = customTypeface
+            color = Color.argb(165, 255, 255, 255)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (width <= 0 || height <= 0) return
+
+            var textSizePx = 21f * density
+            facePaint.textSize = textSizePx
+            val maxTextWidth = width * 0.90f
+            val measured = facePaint.measureText(label)
+            if (measured > maxTextWidth && measured > 0f) {
+                textSizePx *= (maxTextWidth / measured)
             }
-        } catch (_: Exception) {
-        }
-    }
-    for (name in assetNames) {
-        try {
-            return Typeface.createFromAsset(context.assets, name)
-        } catch (_: Exception) {
-        }
-        try {
-            return Typeface.createFromAsset(context.assets, "fonts/$name")
-        } catch (_: Exception) {
-        }
-    }
-    return fallback
-}
 
-private fun interpolateColor(start: Color, end: Color, fraction: Float): Color {
-    val f = fraction.coerceIn(0f, 1f)
-    return Color(
-        red = start.red + (end.red - start.red) * f,
-        green = start.green + (end.green - start.green) * f,
-        blue = start.blue + (end.blue - start.blue) * f,
-        alpha = start.alpha + (end.alpha - start.alpha) * f
-    )
+            extrudePaint.textSize = textSizePx
+            strokePaint.textSize = textSizePx
+            facePaint.textSize = textSizePx
+            highlightPaint.textSize = textSizePx
+            strokePaint.strokeWidth = 1.6f * density
+
+            val cx = width / 2f
+            val fm = facePaint.fontMetrics
+            val baseline = (height / 2f) - ((fm.ascent + fm.descent) / 2f)
+
+            // 1. ظل إسقاطي ناعم
+            extrudePaint.setShadowLayer(10f * density, 0f, 5f * density, Color.argb(190, 10, 5, 0))
+            extrudePaint.color = Color.parseColor("#1A0D00")
+            canvas.drawText(label, cx + 3.0f * density, baseline + 3.8f * density, extrudePaint)
+            extrudePaint.clearShadowLayer()
+
+            // 2. طبقات العمق ثلاثي الأبعاد
+            val layers = 7
+            for (i in layers downTo 1) {
+                val ratio = i.toFloat() / layers.toFloat()
+                val dx = i * 0.34f * density
+                val dy = i * 0.42f * density
+                val r = (68 + (85 * (1f - ratio))).toInt()
+                val g = (35 + (60 * (1f - ratio))).toInt()
+                val b = (5 + (14 * (1f - ratio))).toInt()
+                extrudePaint.color = Color.rgb(r, g, b)
+                canvas.drawText(label, cx + dx, baseline + dy, extrudePaint)
+            }
+
+            // 3. إطار تحديد برونزي داكن
+            strokePaint.color = Color.parseColor("#451A03")
+            canvas.drawText(label, cx, baseline, strokePaint)
+
+            // 4. لمعة علوية بيضاء-ذهبية
+            canvas.drawText(label, cx - 0.5f * density, baseline - 0.6f * density, highlightPaint)
+
+            // 5. الواجهة بتدرج ذهبي لامع متناسق مع اسم المطور
+            facePaint.shader = LinearGradient(
+                0f,
+                baseline + fm.ascent,
+                0f,
+                baseline + fm.descent,
+                intArrayOf(
+                    Color.parseColor("#FFFFFF"),
+                    Color.parseColor("#FDE68A"),
+                    Color.parseColor("#F59E0B"),
+                    Color.parseColor("#FEF3C7")
+                ),
+                floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawText(label, cx, baseline, facePaint)
+        }
+    }
 }
