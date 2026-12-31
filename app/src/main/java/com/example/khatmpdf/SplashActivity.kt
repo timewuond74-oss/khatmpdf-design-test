@@ -13,7 +13,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -21,6 +20,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.core.content.res.ResourcesCompat
 
 class SplashActivity : Activity() {
 
@@ -88,52 +88,39 @@ class SplashActivity : Activity() {
             clipToOutline = true
         }
         imageFrame.addView(splashImage, LinearLayout.LayoutParams(imageSize, imageSize))
-        root.addView(
-            imageFrame,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(26)
-            }
-        )
+        root.addView(imageFrame, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = dp(26)
+        })
 
         // اسم Ameen Alkazme بتصميم 3D ذهبي معدني احترافي
         val name3DView = ThreeDNameView(this, "Ameen Alkazme").apply {
             alpha = 0f
             translationY = dp(28).toFloat()
         }
-        root.addView(
-            name3DView,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(68)
-            ).apply {
-                bottomMargin = dp(6)
-            }
-        )
-
-        // عبارة "حماية الصور والمستندات" بخط arialbd بشكل 3D ذهبي معدني متناسق
-        val arialBoldTypeface = loadCustomFont(
-            this,
-            listOf("arialbd.ttf", "arialbd.otf"),
-            Typeface.create("sans-serif", Typeface.BOLD)
-        )
-        val subtitle3DView = ThreeDSubtitleView(
-            context = this,
-            label = "حماية الصور والمستندات",
-            customTypeface = arialBoldTypeface
+        root.addView(name3DView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(68)
         ).apply {
+            bottomMargin = dp(6)
+        })
+
+        // عنوان فرعي 3D ذهبي لامع بخط arialbd
+        val arialBoldTypeface = try {
+            ResourcesCompat.getFont(this, R.font.arialbd) ?: Typeface.DEFAULT_BOLD
+        } catch (_: Exception) {
+            Typeface.DEFAULT_BOLD
+        }
+        val subtitle3DView = ThreeDGoldSubtitleView(this, "حماية الصور والمستندات", arialBoldTypeface).apply {
             alpha = 0f
             translationY = dp(18).toFloat()
         }
-        root.addView(
-            subtitle3DView,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(50)
-            )
-        )
+        root.addView(subtitle3DView, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(54)
+        ))
 
         setContentView(root)
 
@@ -162,7 +149,6 @@ class SplashActivity : Activity() {
             .setInterpolator(DecelerateInterpolator())
             .start()
 
-        // مدة شاشة البداية 3 ثوانٍ
         handler.postDelayed(goNextRunnable, 3000L)
     }
 
@@ -190,40 +176,8 @@ class SplashActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun loadCustomFont(
-        context: Context,
-        assetNames: List<String>,
-        fallback: Typeface
-    ): Typeface {
-        val resBaseName = assetNames.first().substringBeforeLast(".")
-        val resId = context.resources.getIdentifier(resBaseName, "font", context.packageName)
-        if (resId != 0) {
-            try {
-                val typedValue = TypedValue()
-                context.resources.getValue(resId, typedValue, true)
-                if (typedValue.string != null) {
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        context.resources.getFont(resId)?.let { return it }
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-        for (name in assetNames) {
-            try {
-                return Typeface.createFromAsset(context.assets, name)
-            } catch (_: Exception) {
-            }
-            try {
-                return Typeface.createFromAsset(context.assets, "fonts/$name")
-            } catch (_: Exception) {
-            }
-        }
-        return fallback
-    }
-
     /**
-     * مكوّن رسم مخصص لعرض الاسم بتأثير ثلاثي الأبعاد ذهبي معدني
+     * مكوّن رسم مخصص لعرض الاسم بتأثير ثلاثي الأبعاد ذهبي معدني (3D Extrusion + Metallic Gold Gradient + Rim Highlight)
      */
     private class ThreeDNameView(context: Context, private val label: String) : View(context) {
         private val density = resources.displayMetrics.density
@@ -310,9 +264,9 @@ class SplashActivity : Activity() {
     }
 
     /**
-     * مكوّن رسم مخصص لعرض عبارة "حماية الصور والمستندات" بخط arialbd وتأثير 3D ذهبي معدني متناسق
+     * مكوّن رسم مخصص لعرض عبارة "حماية الصور والمستندات" بتأثير 3D ذهبي لامع ولمعة علوية متناسقة مع الإطار الذهبي
      */
-    private class ThreeDSubtitleView(
+    private class ThreeDGoldSubtitleView(
         context: Context,
         private val label: String,
         customTypeface: Typeface
@@ -335,16 +289,16 @@ class SplashActivity : Activity() {
         private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
             typeface = customTypeface
-            color = Color.argb(165, 255, 255, 255)
+            color = Color.argb(190, 255, 251, 235)
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (width <= 0 || height <= 0) return
 
-            var textSizePx = 21f * density
+            var textSizePx = 22f * density
             facePaint.textSize = textSizePx
-            val maxTextWidth = width * 0.90f
+            val maxTextWidth = width * 0.92f
             val measured = facePaint.measureText(label)
             if (measured > maxTextWidth && measured > 0f) {
                 textSizePx *= (maxTextWidth / measured)
@@ -360,45 +314,45 @@ class SplashActivity : Activity() {
             val fm = facePaint.fontMetrics
             val baseline = (height / 2f) - ((fm.ascent + fm.descent) / 2f)
 
-            // 1. ظل إسقاطي ناعم
-            extrudePaint.setShadowLayer(10f * density, 0f, 5f * density, Color.argb(190, 10, 5, 0))
-            extrudePaint.color = Color.parseColor("#1A0D00")
-            canvas.drawText(label, cx + 3.0f * density, baseline + 3.8f * density, extrudePaint)
+            // ظل إسقاطي ناعم
+            extrudePaint.setShadowLayer(10f * density, 0f, 5f * density, Color.argb(190, 15, 8, 0))
+            extrudePaint.color = Color.parseColor("#1C0E00")
+            canvas.drawText(label, cx + 3.2f * density, baseline + 4.0f * density, extrudePaint)
             extrudePaint.clearShadowLayer()
 
-            // 2. طبقات العمق ثلاثي الأبعاد
+            // طبقات العمق ثلاثي الأبعاد بتدرج برونزي-ذهبي داكن
             val layers = 7
             for (i in layers downTo 1) {
                 val ratio = i.toFloat() / layers.toFloat()
-                val dx = i * 0.34f * density
-                val dy = i * 0.42f * density
-                val r = (68 + (85 * (1f - ratio))).toInt()
-                val g = (35 + (60 * (1f - ratio))).toInt()
-                val b = (5 + (14 * (1f - ratio))).toInt()
+                val dx = i * 0.36f * density
+                val dy = i * 0.44f * density
+                val r = (85 + (95 * (1f - ratio))).toInt()
+                val g = (48 + (72 * (1f - ratio))).toInt()
+                val b = (8 + (18 * (1f - ratio))).toInt()
                 extrudePaint.color = Color.rgb(r, g, b)
                 canvas.drawText(label, cx + dx, baseline + dy, extrudePaint)
             }
 
-            // 3. إطار تحديد برونزي داكن
+            // إطار تحديد ذهبي داكن لفصل الواجهة الأمامية
             strokePaint.color = Color.parseColor("#451A03")
             canvas.drawText(label, cx, baseline, strokePaint)
 
-            // 4. لمعة علوية بيضاء-ذهبية
-            canvas.drawText(label, cx - 0.5f * density, baseline - 0.6f * density, highlightPaint)
+            // لمعة علوية متناسقة مع الإطار الذهبي
+            canvas.drawText(label, cx - 0.5f * density, baseline - 0.7f * density, highlightPaint)
 
-            // 5. الواجهة بتدرج ذهبي لامع متناسق مع اسم المطور
+            // الواجهة الأمامية بتدرج ذهبي لامع
             facePaint.shader = LinearGradient(
                 0f,
                 baseline + fm.ascent,
                 0f,
                 baseline + fm.descent,
                 intArrayOf(
-                    Color.parseColor("#FFFFFF"),
-                    Color.parseColor("#FDE68A"),
-                    Color.parseColor("#F59E0B"),
-                    Color.parseColor("#FEF3C7")
+                    Color.parseColor("#FFFBEB"),
+                    Color.parseColor("#FDE047"),
+                    Color.parseColor("#D97706"),
+                    Color.parseColor("#FDE68A")
                 ),
-                floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                floatArrayOf(0f, 0.38f, 0.70f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawText(label, cx, baseline, facePaint)
