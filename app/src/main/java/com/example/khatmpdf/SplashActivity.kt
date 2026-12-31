@@ -1,5 +1,6 @@
 package com.example.khatmpdf
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BlurMaskFilter
 import android.graphics.LinearGradient
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.delay
 
 class SplashActivity : ComponentActivity() {
@@ -285,7 +287,11 @@ fun ThreeDArabicSubtitleSplash(
     val textSizePx = with(density) { 21.dp.toPx() }
 
     val customTypeface = remember {
-        loadFontSafely(context, listOf("arialbd.ttf", "arialbd.otf"), Typeface.create("sans-serif", Typeface.BOLD))
+        loadFontSafely(
+            context,
+            listOf("arialbd.ttf", "arialbd.otf"),
+            Typeface.create("sans-serif", Typeface.BOLD)
+        )
     }
 
     Canvas(modifier = modifier) {
@@ -369,7 +375,7 @@ fun ThreeDArabicSubtitleSplash(
 }
 
 private fun loadFontSafely(
-    context: android.content.Context,
+    context: Context,
     assetNames: List<String>,
     fallback: Typeface
 ): Typeface {
@@ -380,17 +386,20 @@ private fun loadFontSafely(
             val typedValue = TypedValue()
             context.resources.getValue(resId, typedValue, true)
             if (typedValue.string != null) {
-                androidx.core.content.res.ResourcesCompat.getFont(context, resId)?.let { return it }
+                ResourcesCompat.getFont(context, resId)?.let { return it }
             }
-        } catch (_: Exception) { }
+        } catch (_: Exception) {
+        }
     }
     for (name in assetNames) {
         try {
             return Typeface.createFromAsset(context.assets, name)
-        } catch (_: Exception) { }
+        } catch (_: Exception) {
+        }
         try {
             return Typeface.createFromAsset(context.assets, "fonts/$name")
-        } catch (_: Exception) { }
+        } catch (_: Exception) {
+        }
     }
     return fallback
 }
