@@ -940,41 +940,66 @@ class MainActivity : Activity() {
 
 /** Royal-blue embossed title used only on the home screen. */
 private class RoyalBlueTitleView(context: android.content.Context) : TextView(context) {
-    override fun onDraw(canvas: Canvas) {
-        val originalColor = currentTextColor
-        val originalShader = paint.shader
-        val originalStyle = paint.style
-        val originalStrokeWidth = paint.strokeWidth
-        val originalShadowRadius = paint.shadowLayerRadius
+    private val titlePaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
-        // Raised metallic-blue edges: short, crisp offsets only; no shadow blur.
+    override fun onDraw(canvas: Canvas) {
+        // Draw the Arabic text through one StaticLayout so shaping and RTL layout
+        // remain correct. Avoid repeatedly invoking TextView.onDraw with a mutated
+        // internal paint, which can leave view drawing state inconsistent.
+        val label = text?.toString().orEmpty()
+        if (label.isEmpty()) return
+
+        val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
+        val contentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+        titlePaint.typeface = typeface
+        titlePaint.textSize = textSize
+        titlePaint.style = android.graphics.Paint.Style.FILL
+        titlePaint.clearShadowLayer()
+
+        val measuredWidth = titlePaint.measureText(label)
+        if (measuredWidth > contentWidth * 0.94f && measuredWidth > 0f) {
+            titlePaint.textSize *= (contentWidth * 0.94f) / measuredWidth
+        }
+
+        val layout = android.text.StaticLayout.Builder
+            .obtain(label, 0, label.length, titlePaint, contentWidth)
+            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .setMaxLines(1)
+            .build()
+
+        val top = paddingTop + (contentHeight - layout.height) / 2f
+        val save = canvas.save()
+        canvas.translate(paddingLeft.toFloat(), top)
+
+        // Crisp raised layers without a blurred shadow.
+        val density = resources.displayMetrics.density
         val depthColors = intArrayOf(
             Color.rgb(7, 35, 91),
             Color.rgb(10, 50, 125),
             Color.rgb(15, 69, 151)
         )
         for (i in depthColors.indices) {
-            paint.shader = null
-            paint.style = android.graphics.Paint.Style.FILL
-            paint.color = depthColors[i]
-            paint.clearShadowLayer()
-            val save = canvas.save()
-            canvas.translate(0f, (depthColors.size - i).toFloat() * resources.displayMetrics.density)
-            super.onDraw(canvas)
-            canvas.restoreToCount(save)
+            titlePaint.shader = null
+            titlePaint.style = android.graphics.Paint.Style.FILL
+            titlePaint.color = depthColors[i]
+            canvas.save()
+            canvas.translate(0f, (depthColors.size - i) * density)
+            layout.draw(canvas)
+            canvas.restore()
         }
 
-        // Fine dark-blue contour, followed by a royal-blue metallic gradient.
-        paint.clearShadowLayer()
-        paint.shader = null
-        paint.style = android.graphics.Paint.Style.STROKE
-        paint.strokeWidth = resources.displayMetrics.density * 0.8f
-        paint.color = Color.rgb(5, 28, 76)
-        super.onDraw(canvas)
+        // Fine dark-blue contour.
+        titlePaint.shader = null
+        titlePaint.style = android.graphics.Paint.Style.STROKE
+        titlePaint.strokeWidth = 0.8f * density
+        titlePaint.color = Color.rgb(5, 28, 76)
+        layout.draw(canvas)
 
-        paint.style = android.graphics.Paint.Style.FILL
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, height.toFloat(),
+        // Royal-blue metallic face with a light upper highlight.
+        titlePaint.style = android.graphics.Paint.Style.FILL
+        titlePaint.shader = LinearGradient(
+            0f, 0f, 0f, layout.height.coerceAtLeast(1).toFloat(),
             intArrayOf(
                 Color.rgb(224, 241, 255),
                 Color.rgb(75, 151, 255),
@@ -984,12 +1009,10 @@ private class RoyalBlueTitleView(context: android.content.Context) : TextView(co
             floatArrayOf(0f, 0.22f, 0.62f, 1f),
             Shader.TileMode.CLAMP
         )
-        super.onDraw(canvas)
+        layout.draw(canvas)
 
-        paint.shader = originalShader
-        paint.style = originalStyle
-        paint.strokeWidth = originalStrokeWidth
-        paint.color = originalColor
-        paint.clearShadowLayer()
+        titlePaint.shader = null
+        titlePaint.style = android.graphics.Paint.Style.FILL
+        canvas.restoreToCount(save)
     }
 }
