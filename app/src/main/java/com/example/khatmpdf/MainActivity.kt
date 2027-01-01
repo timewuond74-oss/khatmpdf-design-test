@@ -358,7 +358,7 @@ class MainActivity : Activity() {
     }
 
     private fun homeTitleTypeface(): Typeface {
-        // Loads app/src/main/res/font/esfahan.ttf when the font resource is present.
+        // Loads app/src/main/res/font/hacensamra.ttf when the font resource is present.
         val fontId = resources.getIdentifier("esfahan", "font", packageName)
         if (fontId == 0) return Typeface.DEFAULT_BOLD
         return try {
@@ -389,7 +389,7 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply { text = "Ameen Alkazme"; textSize = 23f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(16, 27, 53)); gravity = Gravity.CENTER }, matchWrap())
         root.addView(RoyalBlueTitleView(this).apply {
             text = "حماية الصور والمستندات"
-            textSize = 18f
+            textSize = 20f
             typeface = homeTitleTypeface()
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(12))
