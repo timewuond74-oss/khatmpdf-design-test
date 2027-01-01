@@ -155,9 +155,9 @@ class LoginActivity : Activity() {
             bottomMargin = dp(10)
         })
 
-        // عبارة "حماية الصور والمستندات" بتأثير 3D بارز بخط amiribold.ttf بتدرج أزرق ملكي عميق ولمعة بيضاء
+        // عبارة "حماية الصور والمستندات" بتأثير 3D بارز بخط sultanruqahwind.ttf بتدرج أزرق ملكي عميق ولمعة بيضاء
         val royalTypeface = try {
-            ResourcesCompat.getFont(this, R.font.amiribold.ttf) ?: Typeface.DEFAULT_BOLD
+            ResourcesCompat.getFont(this, R.font.sultanruqahwind.ttf) ?: Typeface.DEFAULT_BOLD
         } catch (_: Exception) {
             Typeface.DEFAULT_BOLD
         }
