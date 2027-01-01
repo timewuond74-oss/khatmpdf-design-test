@@ -158,9 +158,9 @@ class LoginActivity : Activity() {
         // عبارة "حماية الصور والمستندات" بتأثير 3D معدني ذهبي متناسق مع هوية ختم الحماية
         val royalTypeface = try {
             // Resolve the optional font dynamically so the project still compiles
-            // when res/font/jaridaheavy.ttf has not been added.
+            // when res/font/spbldjut0.ttf has not been added.
             val fontResId = resources.getIdentifier(
-                "jaridaheavy",
+                "spbldjut0",
                 "font",
                 packageName
             )
@@ -594,7 +594,7 @@ class LoginActivity : Activity() {
     }
 
     /**
-     * مكوّن رسم مخصص لعنوان ذهبي معدني ثلاثي الأبعاد، بظل كحلي عميق ولمعة علوية ناعمة.
+     * مكوّن رسم مخصص لعنوان ذهبي معدني ثلاثي الأبعاد مع لمعة علوية ناعمة، دون ظل كحلي.
      */
     private class ThreeDRoyalTitleView(
         context: Context,
@@ -644,13 +644,7 @@ class LoginActivity : Activity() {
             val fm = facePaint.fontMetrics
             val baseline = (height / 2f) - ((fm.ascent + fm.descent) / 2f)
 
-            // 1. ظل إسقاطي كحلي ناعم يمنح العنوان عمقاً دون تشويش
-            extrudePaint.setShadowLayer(7f * density, 0f, 4f * density, Color.argb(105, 8, 20, 42))
-            extrudePaint.color = Color.parseColor("#182338")
-            canvas.drawText(label, cx + 3.0f * density, baseline + 3.8f * density, extrudePaint)
-            extrudePaint.clearShadowLayer()
-
-            // 2. طبقات البثق: برونزي داكن يتدرج إلى ذهبي دافئ
+            // 1. طبقات البثق: برونزي داكن يتدرج إلى ذهبي دافئ
             val layers = 8
             for (i in layers downTo 1) {
                 val ratio = i.toFloat() / layers.toFloat()
@@ -663,15 +657,15 @@ class LoginActivity : Activity() {
                 canvas.drawText(label, cx + dx, baseline + dy, extrudePaint)
             }
 
-            // 3. حد خارجي بني داكن يحدد الحروف ويبرزها
+            // 2. حد خارجي بني داكن يحدد الحروف ويبرزها
             strokePaint.color = Color.parseColor("#65400F")
             canvas.drawText(label, cx, baseline, strokePaint)
 
-            // 4. انعكاس ضوئي عاجي رقيق على الحافة العلوية
+            // 3. انعكاس ضوئي عاجي رقيق على الحافة العلوية
             highlightPaint.color = Color.parseColor("#FFFFF0")
             canvas.drawText(label, cx - 0.45f * density, baseline - 0.75f * density, highlightPaint)
 
-            // 5. سطح ذهبي معدني متدرج: عاجي لامع ثم شامبين وذهب عميق
+            // 4. سطح ذهبي معدني متدرج: عاجي لامع ثم شامبين وذهب عميق
             facePaint.shader = LinearGradient(
                 0f,
                 baseline + fm.ascent,
