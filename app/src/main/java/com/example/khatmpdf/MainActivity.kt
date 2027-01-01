@@ -378,7 +378,7 @@ class MainActivity : Activity() {
         root.addView(RoyalBlueTitleView(this).apply {
             text = "حماية الصور والمستندات"
             textSize = 18f
-            typeface = hacensamra.ttf
+            typeface = hacensamra
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(12))
         }, matchWrap())
