@@ -33,6 +33,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
@@ -356,6 +357,16 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun homeTitleTypeface(): Typeface {
+        val fontId = resources.getIdentifier("esfahan", "font", packageName)
+        if (fontId == 0) return Typeface.DEFAULT_BOLD
+        return try {
+            ResourcesCompat.getFont(this, fontId) ?: Typeface.DEFAULT_BOLD
+        } catch (_: Exception) {
+            Typeface.DEFAULT_BOLD
+        }
+    }
+
     private fun showHome() {
         currentScreen = "home"
         imageScreenActive = false
@@ -378,7 +389,9 @@ class MainActivity : Activity() {
         root.addView(RoyalBlueTitleView(this).apply {
             text = "حماية الصور والمستندات"
             textSize = 18f
-            typeface = hacensamra
+            // Load res/font/esfahan.ttf without a hard-coded R.font reference.
+            // This also avoids unresolved references such as hacensamra.
+            typeface = homeTitleTypeface()
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(12))
         }, matchWrap())
@@ -938,14 +951,11 @@ class MainActivity : Activity() {
 }
 
 
-/** Royal-blue embossed title used only on the home screen. */
+/** Metallic royal-blue title using the Esfahan font; external depth layers removed. */
 private class RoyalBlueTitleView(context: android.content.Context) : TextView(context) {
     private val titlePaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
     override fun onDraw(canvas: Canvas) {
-        // Draw the Arabic text through one StaticLayout so shaping and RTL layout
-        // remain correct. Avoid repeatedly invoking TextView.onDraw with a mutated
-        // internal paint, which can leave view drawing state inconsistent.
         val label = text?.toString().orEmpty()
         if (label.isEmpty()) return
 
@@ -955,6 +965,7 @@ private class RoyalBlueTitleView(context: android.content.Context) : TextView(co
         titlePaint.textSize = textSize
         titlePaint.style = android.graphics.Paint.Style.FILL
         titlePaint.clearShadowLayer()
+        titlePaint.pathEffect = null
 
         val measuredWidth = titlePaint.measureText(label)
         if (measuredWidth > contentWidth * 0.94f && measuredWidth > 0f) {
@@ -972,38 +983,22 @@ private class RoyalBlueTitleView(context: android.content.Context) : TextView(co
         val save = canvas.save()
         canvas.translate(paddingLeft.toFloat(), top)
 
-        // Crisp raised layers without a blurred shadow.
+        // Keep a crisp contour, but do not draw offset/extruded shadow layers.
         val density = resources.displayMetrics.density
-        val depthColors = intArrayOf(
-            Color.rgb(7, 35, 91),
-            Color.rgb(10, 50, 125),
-            Color.rgb(15, 69, 151)
-        )
-        for (i in depthColors.indices) {
-            titlePaint.shader = null
-            titlePaint.style = android.graphics.Paint.Style.FILL
-            titlePaint.color = depthColors[i]
-            canvas.save()
-            canvas.translate(0f, (depthColors.size - i) * density)
-            layout.draw(canvas)
-            canvas.restore()
-        }
-
-        // Fine dark-blue contour.
         titlePaint.shader = null
         titlePaint.style = android.graphics.Paint.Style.STROKE
-        titlePaint.strokeWidth = 0.8f * density
+        titlePaint.strokeWidth = 0.75f * density
         titlePaint.color = Color.rgb(5, 28, 76)
         layout.draw(canvas)
 
-        // Royal-blue metallic face with a light upper highlight.
+        // Preserve the previous metallic royal-blue face and upper highlight.
         titlePaint.style = android.graphics.Paint.Style.FILL
         titlePaint.shader = LinearGradient(
             0f, 0f, 0f, layout.height.coerceAtLeast(1).toFloat(),
             intArrayOf(
-                Color.rgb(224, 241, 255),
-                Color.rgb(75, 151, 255),
-                Color.rgb(22, 83, 190),
+                Color.rgb(235, 246, 255),
+                Color.rgb(104, 169, 255),
+                Color.rgb(29, 101, 207),
                 Color.rgb(8, 43, 119)
             ),
             floatArrayOf(0f, 0.22f, 0.62f, 1f),
