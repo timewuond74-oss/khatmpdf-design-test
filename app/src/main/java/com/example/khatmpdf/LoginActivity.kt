@@ -158,9 +158,9 @@ class LoginActivity : Activity() {
         // عبارة "حماية الصور والمستندات" بتأثير 3D معدني ذهبي متناسق مع هوية ختم الحماية
         val royalTypeface = try {
             // Resolve the optional font dynamically so the project still compiles
-            // when res/font/jaridaheavy.ttf has not been added.
+            // when res/font/spbldjut0.ttf has not been added.
             val fontResId = resources.getIdentifier(
-                "jaridaheavy",
+                "spbldjut0",
                 "font",
                 packageName
             )
