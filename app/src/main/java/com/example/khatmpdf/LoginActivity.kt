@@ -8,11 +8,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -36,7 +32,6 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.res.ResourcesCompat
 
 class LoginActivity : Activity() {
 
@@ -155,27 +150,10 @@ class LoginActivity : Activity() {
             bottomMargin = dp(10)
         })
 
-        // عبارة "حماية الصور والمستندات" بتأثير 3D معدني ذهبي متناسق مع هوية ختم الحماية
-        val royalTypeface = try {
-            // Resolve the optional font dynamically so the project still compiles
-            // when res/font/jaridaheavy.ttf has not been added.
-            val fontResId = resources.getIdentifier(
-                "jaridaheavy",
-                "font",
-                packageName
-            )
-            if (fontResId != 0) {
-                ResourcesCompat.getFont(this, fontResId) ?: Typeface.DEFAULT_BOLD
-            } else {
-                Typeface.DEFAULT_BOLD
-            }
-        } catch (_: Exception) {
-            Typeface.DEFAULT_BOLD
-        }
-        card.addView(
-            ThreeDRoyalTitleView(this, "حماية الصور والمستندات", royalTypeface),
-            LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(4) }
-        )
+        card.addView(ThreeDRoyalTitleView(this, "حماية الصور والمستندات"), matchWrap().apply {
+            height = dp(52)
+            bottomMargin = dp(4)
+        })
 
         if (incomingShareUri != null) {
             card.addView(TextView(this).apply {
@@ -591,107 +569,5 @@ class LoginActivity : Activity() {
         stateListAnimator = null
         elevation = dp(2).toFloat()
         minHeight = dp(52)
-    }
-
-    /**
-     * مكوّن رسم مخصص لعنوان ذهبي معدني ثلاثي الأبعاد بظل عمق خفيف ولمعة علوية ناعمة.
-     */
-    private class ThreeDRoyalTitleView(
-        context: Context,
-        private val label: String,
-        customTypeface: Typeface
-    ) : View(context) {
-        private val density = resources.displayMetrics.density
-        private val extrudePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = customTypeface
-        }
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = customTypeface
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = customTypeface
-        }
-        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = customTypeface
-            color = Color.argb(235, 255, 255, 255)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            if (width <= 0 || height <= 0) return
-
-            var textSizePx = 25f * density
-            facePaint.textSize = textSizePx
-            val maxTextWidth = width * 0.94f
-            val measured = facePaint.measureText(label)
-            if (measured > maxTextWidth && measured > 0f) {
-                textSizePx *= (maxTextWidth / measured)
-            }
-
-            extrudePaint.textSize = textSizePx
-            strokePaint.textSize = textSizePx
-            facePaint.textSize = textSizePx
-            highlightPaint.textSize = textSizePx
-            strokePaint.strokeWidth = 1.8f * density
-
-            val cx = width / 2f
-            val fm = facePaint.fontMetrics
-            val baseline = (height / 2f) - ((fm.ascent + fm.descent) / 2f)
-
-            // 1. ظل عمق خفيف جداً أسفل الحروف دون هالة داكنة واضحة
-            extrudePaint.setShadowLayer(
-                3.0f * density,
-                0f,
-                1.6f * density,
-                Color.argb(48, 8, 20, 42)
-            )
-            extrudePaint.color = Color.parseColor("#554B3A")
-            canvas.drawText(label, cx + 1.1f * density, baseline + 1.5f * density, extrudePaint)
-            extrudePaint.clearShadowLayer()
-
-            // 2. بثق قصير وناعم جداً للحفاظ على إحساس البروز دون عمق ثقيل
-            val layers = 4
-            for (i in layers downTo 1) {
-                val ratio = i.toFloat() / layers.toFloat()
-                val dx = i * 0.18f * density
-                val dy = i * 0.22f * density
-                val r = (112 + (38 * (1f - ratio))).toInt()
-                val g = (76 + (34 * (1f - ratio))).toInt()
-                val b = (30 + (16 * (1f - ratio))).toInt()
-                extrudePaint.color = Color.rgb(r, g, b)
-                canvas.drawText(label, cx + dx, baseline + dy, extrudePaint)
-            }
-
-            // 3. حد خارجي بني داكن يحدد الحروف ويبرزها
-            strokePaint.color = Color.parseColor("#65400F")
-            canvas.drawText(label, cx, baseline, strokePaint)
-
-            // 4. انعكاس ضوئي عاجي رقيق على الحافة العلوية
-            highlightPaint.color = Color.parseColor("#FFFFF0")
-            canvas.drawText(label, cx - 0.45f * density, baseline - 0.75f * density, highlightPaint)
-
-            // 5. سطح ذهبي معدني متدرج: عاجي لامع ثم شامبين وذهب عميق
-            facePaint.shader = LinearGradient(
-                0f,
-                baseline + fm.ascent,
-                0f,
-                baseline + fm.descent,
-                intArrayOf(
-                    Color.parseColor("#FFF4C7"),
-                    Color.parseColor("#E8C66A"),
-                    Color.parseColor("#C9952E"),
-                    Color.parseColor("#8A5A16")
-                ),
-                floatArrayOf(0f, 0.28f, 0.68f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawText(label, cx, baseline, facePaint)
-        }
     }
 }

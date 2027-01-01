@@ -11,8 +11,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
-import android.graphics.LinearGradient
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfRenderer
@@ -33,7 +31,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
-import androidx.core.content.res.ResourcesCompat
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
@@ -357,17 +354,6 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    private fun homeTitleTypeface(): Typeface {
-        // Loads app/src/main/res/font/hacensamra.ttf when the font resource is present.
-        val fontId = resources.getIdentifier("hacensamra", "font", packageName)
-        if (fontId == 0) return Typeface.DEFAULT_BOLD
-        return try {
-            ResourcesCompat.getFont(this, fontId) ?: Typeface.DEFAULT_BOLD
-        } catch (_: Exception) {
-            Typeface.DEFAULT_BOLD
-        }
-    }
-
     private fun showHome() {
         currentScreen = "home"
         imageScreenActive = false
@@ -387,13 +373,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(230), dp(230)).apply { gravity = Gravity.CENTER; bottomMargin = dp(12) })
 
         root.addView(TextView(this).apply { text = "Ameen Alkazme"; textSize = 23f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(16, 27, 53)); gravity = Gravity.CENTER }, matchWrap())
-        root.addView(RoyalBlueTitleView(this).apply {
-            text = "حماية الصور والمستندات"
-            textSize = 22f
-            typeface = homeTitleTypeface()
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(12))
-        }, matchWrap())
+        root.addView(ThreeDMainSubtitleView(this, "حماية الصور والمستندات"), LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(2); bottomMargin = dp(10) })
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
@@ -407,6 +387,9 @@ class MainActivity : Activity() {
         }, matchWrap())
         root.addView(coloredSecondaryButton("إدارة سجل المستلمين", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply {
             setOnClickListener { if (ensureLicense()) showRecipientRegistryScreen() }
+        }, matchWrap())
+        root.addView(coloredSecondaryButton("حول التطبيق ودليل الاستخدام", "#1E3A8A", "#0F2557", "#091638", Color.WHITE).apply {
+            setOnClickListener { AppHelpDialog.show(this@MainActivity) }
         }, matchWrap())
 
         setContentView(scroll)
@@ -494,7 +477,7 @@ class MainActivity : Activity() {
         val formActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         formActions.addView(primaryButton("حفظ").apply {
             setOnClickListener {
-                val name = nameInput.text.toString().trim().replace(Regex("\\s+"), " ")
+                val name = nameInput.text.toString().trim().replace(Regex("\s+"), " ")
                 val phone = phoneInput.text.toString().trim().takeIf { it.isNotEmpty() }
                 if (name.isBlank()) { nameInput.error = "أدخل اسم المستلم"; return@setOnClickListener }
                 try {
@@ -856,7 +839,7 @@ class MainActivity : Activity() {
         executor.execute {
             try {
                 val descriptor = contentResolver.openFileDescriptor(sourceUri, "r") ?: throw IllegalStateException("تعذر فتح ملف PDF المختار")
-                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }.replace("/", "_").replace("\\", "_")
+                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }.replace("/", "_").replace("\", "_")
                 val outputDir = File(cacheDir, "forensic-protected-pdf").apply { mkdirs() }
                 val originalName = selectedName.replace("/", "_")
                 val outputFile = File(outputDir, if (originalName.endsWith(".pdf", true)) originalName else "$base.pdf")
@@ -946,82 +929,5 @@ class MainActivity : Activity() {
         activeScanToken?.cancel(); executor.shutdownNow(); previewExecutor.shutdownNow()
         processingDialog?.dismiss(); processingDialog = null
         super.onDestroy()
-    }
-}
-
-
-/** Deep royal-blue embossed title used only on the home screen. */
-private class RoyalBlueTitleView(context: android.content.Context) : TextView(context) {
-    private val titlePaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-
-    init {
-        // EmbossMaskFilter requires software rendering on Android views.
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-        includeFontPadding = false
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        // StaticLayout preserves Arabic shaping and right-to-left text layout.
-        val label = text?.toString().orEmpty()
-        if (label.isEmpty()) return
-
-        val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(1)
-        val contentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(1)
-        titlePaint.typeface = typeface
-        titlePaint.textSize = textSize
-        titlePaint.style = android.graphics.Paint.Style.FILL
-        titlePaint.shader = null
-        titlePaint.maskFilter = null
-        titlePaint.clearShadowLayer()
-
-        val measuredWidth = titlePaint.measureText(label)
-        if (measuredWidth > contentWidth * 0.94f && measuredWidth > 0f) {
-            titlePaint.textSize *= (contentWidth * 0.94f) / measuredWidth
-        }
-
-        val layout = android.text.StaticLayout.Builder
-            .obtain(label, 0, label.length, titlePaint, contentWidth)
-            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
-            .setIncludePad(false)
-            .setMaxLines(1)
-            .build()
-
-        val top = paddingTop + (contentHeight - layout.height) / 2f
-        val save = canvas.save()
-        canvas.translate(paddingLeft.toFloat(), top)
-        val density = resources.displayMetrics.density
-
-        // A restrained dark contour keeps the lettering crisp without outer extrusion.
-        titlePaint.style = android.graphics.Paint.Style.STROKE
-        titlePaint.strokeWidth = 0.65f * density
-        titlePaint.color = Color.rgb(3, 17, 61)
-        layout.draw(canvas)
-
-        // Saturated royal-blue metallic gradient (not pale sky-blue).
-        titlePaint.style = android.graphics.Paint.Style.FILL
-        titlePaint.shader = LinearGradient(
-            0f, 0f, 0f, layout.height.coerceAtLeast(1).toFloat(),
-            intArrayOf(
-                Color.rgb(104, 157, 255),
-                Color.rgb(45, 91, 220),
-                Color.rgb(20, 50, 145),
-                Color.rgb(5, 20, 70)
-            ),
-            floatArrayOf(0f, 0.28f, 0.68f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        titlePaint.maskFilter = android.graphics.EmbossMaskFilter(
-            floatArrayOf(-1.0f, -1.0f, 0.7f),
-            0.45f,
-            4.0f * density,
-            2.0f * density
-        )
-        layout.draw(canvas)
-
-        // Clear paint effects so they cannot leak into a later draw.
-        titlePaint.maskFilter = null
-        titlePaint.shader = null
-        titlePaint.style = android.graphics.Paint.Style.FILL
-        canvas.restoreToCount(save)
     }
 }

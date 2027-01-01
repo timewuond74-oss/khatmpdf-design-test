@@ -20,7 +20,6 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
-import androidx.core.content.res.ResourcesCompat
 
 class SplashActivity : Activity() {
 
@@ -54,7 +53,6 @@ class SplashActivity : Activity() {
             )
         }
 
-        // إطار الصورة بتوهج سيبراني أزرق مع لمسة ذهبية أنيقة
         val imageFrame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -95,7 +93,6 @@ class SplashActivity : Activity() {
             bottomMargin = dp(26)
         })
 
-        // اسم Ameen Alkazme بتصميم 3D ذهبي معدني احترافي
         val name3DView = ThreeDNameView(this, "Ameen Alkazme").apply {
             alpha = 0f
             translationY = dp(28).toFloat()
@@ -107,24 +104,17 @@ class SplashActivity : Activity() {
             bottomMargin = dp(6)
         })
 
-        // عنوان فرعي 3D ذهبي لامع بخط arialbd
-        val arialBoldTypeface = try {
-            ResourcesCompat.getFont(this, R.font.arialbd) ?: Typeface.DEFAULT_BOLD
-        } catch (_: Exception) {
-            Typeface.DEFAULT_BOLD
-        }
-        val subtitle3DView = ThreeDGoldSubtitleView(this, "حماية الصور والمستندات", arialBoldTypeface).apply {
+        val subtitleView = ThreeDGoldSubtitleView(this, "حماية الصور والمستندات").apply {
             alpha = 0f
             translationY = dp(18).toFloat()
         }
-        root.addView(subtitle3DView, LinearLayout.LayoutParams(
+        root.addView(subtitleView, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(54)
+            dp(48)
         ))
 
         setContentView(root)
 
-        // حركات دخول انسيابية احترافية
         imageFrame.animate()
             .alpha(1f)
             .scaleX(1f)
@@ -141,7 +131,7 @@ class SplashActivity : Activity() {
             .setInterpolator(DecelerateInterpolator())
             .start()
 
-        subtitle3DView.animate()
+        subtitleView.animate()
             .alpha(1f)
             .translationY(0f)
             .setStartDelay(450L)
@@ -176,9 +166,6 @@ class SplashActivity : Activity() {
         super.onDestroy()
     }
 
-    /**
-     * مكوّن رسم مخصص لعرض الاسم بتأثير ثلاثي الأبعاد ذهبي معدني (3D Extrusion + Metallic Gold Gradient + Rim Highlight)
-     */
     private class ThreeDNameView(context: Context, private val label: String) : View(context) {
         private val density = resources.displayMetrics.density
         private val extrudePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -257,102 +244,6 @@ class SplashActivity : Activity() {
                     Color.parseColor("#FEF08A")
                 ),
                 floatArrayOf(0f, 0.40f, 0.68f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawText(label, cx, baseline, facePaint)
-        }
-    }
-
-    /**
-     * مكوّن رسم مخصص لعرض عبارة "حماية الصور والمستندات" بتأثير 3D ذهبي لامع ولمعة علوية متناسقة مع الإطار الذهبي
-     */
-    private class ThreeDGoldSubtitleView(
-        context: Context,
-        private val label: String,
-        customTypeface: Typeface
-    ) : View(context) {
-        private val density = resources.displayMetrics.density
-        private val extrudePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = customTypeface
-        }
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = customTypeface
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = customTypeface
-        }
-        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = customTypeface
-            color = Color.argb(190, 255, 251, 235)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            if (width <= 0 || height <= 0) return
-
-            var textSizePx = 22f * density
-            facePaint.textSize = textSizePx
-            val maxTextWidth = width * 0.92f
-            val measured = facePaint.measureText(label)
-            if (measured > maxTextWidth && measured > 0f) {
-                textSizePx *= (maxTextWidth / measured)
-            }
-
-            extrudePaint.textSize = textSizePx
-            strokePaint.textSize = textSizePx
-            facePaint.textSize = textSizePx
-            highlightPaint.textSize = textSizePx
-            strokePaint.strokeWidth = 1.6f * density
-
-            val cx = width / 2f
-            val fm = facePaint.fontMetrics
-            val baseline = (height / 2f) - ((fm.ascent + fm.descent) / 2f)
-
-            // ظل إسقاطي ناعم
-            extrudePaint.setShadowLayer(10f * density, 0f, 5f * density, Color.argb(190, 15, 8, 0))
-            extrudePaint.color = Color.parseColor("#1C0E00")
-            canvas.drawText(label, cx + 3.2f * density, baseline + 4.0f * density, extrudePaint)
-            extrudePaint.clearShadowLayer()
-
-            // طبقات العمق ثلاثي الأبعاد بتدرج برونزي-ذهبي داكن
-            val layers = 7
-            for (i in layers downTo 1) {
-                val ratio = i.toFloat() / layers.toFloat()
-                val dx = i * 0.36f * density
-                val dy = i * 0.44f * density
-                val r = (85 + (95 * (1f - ratio))).toInt()
-                val g = (48 + (72 * (1f - ratio))).toInt()
-                val b = (8 + (18 * (1f - ratio))).toInt()
-                extrudePaint.color = Color.rgb(r, g, b)
-                canvas.drawText(label, cx + dx, baseline + dy, extrudePaint)
-            }
-
-            // إطار تحديد ذهبي داكن لفصل الواجهة الأمامية
-            strokePaint.color = Color.parseColor("#451A03")
-            canvas.drawText(label, cx, baseline, strokePaint)
-
-            // لمعة علوية متناسقة مع الإطار الذهبي
-            canvas.drawText(label, cx - 0.5f * density, baseline - 0.7f * density, highlightPaint)
-
-            // الواجهة الأمامية بتدرج ذهبي لامع
-            facePaint.shader = LinearGradient(
-                0f,
-                baseline + fm.ascent,
-                0f,
-                baseline + fm.descent,
-                intArrayOf(
-                    Color.parseColor("#FFFBEB"),
-                    Color.parseColor("#FDE047"),
-                    Color.parseColor("#D97706"),
-                    Color.parseColor("#FDE68A")
-                ),
-                floatArrayOf(0f, 0.38f, 0.70f, 1f),
                 Shader.TileMode.CLAMP
             )
             canvas.drawText(label, cx, baseline, facePaint)
