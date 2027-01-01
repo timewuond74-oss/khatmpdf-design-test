@@ -358,6 +358,7 @@ class MainActivity : Activity() {
     }
 
     private fun homeTitleTypeface(): Typeface {
+        // Loads app/src/main/res/font/esfahan.ttf when the font resource is present.
         val fontId = resources.getIdentifier("esfahan", "font", packageName)
         if (fontId == 0) return Typeface.DEFAULT_BOLD
         return try {
@@ -389,8 +390,6 @@ class MainActivity : Activity() {
         root.addView(RoyalBlueTitleView(this).apply {
             text = "حماية الصور والمستندات"
             textSize = 18f
-            // Load res/font/esfahan.ttf without a hard-coded R.font reference.
-            // This also avoids unresolved references such as hacensamra.
             typeface = homeTitleTypeface()
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(12))
@@ -951,11 +950,18 @@ class MainActivity : Activity() {
 }
 
 
-/** Metallic royal-blue title using the Esfahan font; external depth layers removed. */
+/** Deep royal-blue embossed title used only on the home screen. */
 private class RoyalBlueTitleView(context: android.content.Context) : TextView(context) {
     private val titlePaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
+    init {
+        // EmbossMaskFilter requires software rendering on Android views.
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        includeFontPadding = false
+    }
+
     override fun onDraw(canvas: Canvas) {
+        // StaticLayout preserves Arabic shaping and right-to-left text layout.
         val label = text?.toString().orEmpty()
         if (label.isEmpty()) return
 
@@ -964,8 +970,9 @@ private class RoyalBlueTitleView(context: android.content.Context) : TextView(co
         titlePaint.typeface = typeface
         titlePaint.textSize = textSize
         titlePaint.style = android.graphics.Paint.Style.FILL
+        titlePaint.shader = null
+        titlePaint.maskFilter = null
         titlePaint.clearShadowLayer()
-        titlePaint.pathEffect = null
 
         val measuredWidth = titlePaint.measureText(label)
         if (measuredWidth > contentWidth * 0.94f && measuredWidth > 0f) {
@@ -982,30 +989,37 @@ private class RoyalBlueTitleView(context: android.content.Context) : TextView(co
         val top = paddingTop + (contentHeight - layout.height) / 2f
         val save = canvas.save()
         canvas.translate(paddingLeft.toFloat(), top)
-
-        // Keep a crisp contour, but do not draw offset/extruded shadow layers.
         val density = resources.displayMetrics.density
-        titlePaint.shader = null
+
+        // A restrained dark contour keeps the lettering crisp without outer extrusion.
         titlePaint.style = android.graphics.Paint.Style.STROKE
-        titlePaint.strokeWidth = 0.75f * density
-        titlePaint.color = Color.rgb(5, 28, 76)
+        titlePaint.strokeWidth = 0.65f * density
+        titlePaint.color = Color.rgb(3, 17, 61)
         layout.draw(canvas)
 
-        // Preserve the previous metallic royal-blue face and upper highlight.
+        // Saturated royal-blue metallic gradient (not pale sky-blue).
         titlePaint.style = android.graphics.Paint.Style.FILL
         titlePaint.shader = LinearGradient(
             0f, 0f, 0f, layout.height.coerceAtLeast(1).toFloat(),
             intArrayOf(
-                Color.rgb(235, 246, 255),
-                Color.rgb(104, 169, 255),
-                Color.rgb(29, 101, 207),
-                Color.rgb(8, 43, 119)
+                Color.rgb(104, 157, 255),
+                Color.rgb(45, 91, 220),
+                Color.rgb(20, 50, 145),
+                Color.rgb(5, 20, 70)
             ),
-            floatArrayOf(0f, 0.22f, 0.62f, 1f),
+            floatArrayOf(0f, 0.28f, 0.68f, 1f),
             Shader.TileMode.CLAMP
+        )
+        titlePaint.maskFilter = android.graphics.EmbossMaskFilter(
+            floatArrayOf(-1.0f, -1.0f, 0.7f),
+            0.45f,
+            4.0f * density,
+            2.0f * density
         )
         layout.draw(canvas)
 
+        // Clear paint effects so they cannot leak into a later draw.
+        titlePaint.maskFilter = null
         titlePaint.shader = null
         titlePaint.style = android.graphics.Paint.Style.FILL
         canvas.restoreToCount(save)
