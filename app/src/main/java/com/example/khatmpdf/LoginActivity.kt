@@ -158,9 +158,9 @@ class LoginActivity : Activity() {
         // عبارة "حماية الصور والمستندات" بتأثير 3D معدني ذهبي متناسق مع هوية ختم الحماية
         val royalTypeface = try {
             // Resolve the optional font dynamically so the project still compiles
-            // when res/font/jaridaheavy.ttf has not been added.
+            // when res/font/spbldjut0.ttf has not been added.
             val fontResId = resources.getIdentifier(
-                "jaridaheavy",
+                "spbldjut0",
                 "font",
                 packageName
             )
@@ -594,7 +594,7 @@ class LoginActivity : Activity() {
     }
 
     /**
-     * مكوّن رسم مخصص لعنوان ذهبي معدني ثلاثي الأبعاد مع لمعة علوية ناعمة، دون ظل كحلي.
+     * مكوّن رسم مخصص لعنوان ذهبي معدني ثلاثي الأبعاد بظل عمق خفيف ولمعة علوية ناعمة.
      */
     private class ThreeDRoyalTitleView(
         context: Context,
@@ -644,28 +644,39 @@ class LoginActivity : Activity() {
             val fm = facePaint.fontMetrics
             val baseline = (height / 2f) - ((fm.ascent + fm.descent) / 2f)
 
-            // 1. طبقات البثق: برونزي داكن يتدرج إلى ذهبي دافئ
-            val layers = 8
+            // 1. ظل عمق خفيف جداً أسفل الحروف دون هالة داكنة واضحة
+            extrudePaint.setShadowLayer(
+                3.0f * density,
+                0f,
+                1.6f * density,
+                Color.argb(48, 8, 20, 42)
+            )
+            extrudePaint.color = Color.parseColor("#554B3A")
+            canvas.drawText(label, cx + 1.1f * density, baseline + 1.5f * density, extrudePaint)
+            extrudePaint.clearShadowLayer()
+
+            // 2. بثق قصير وناعم جداً للحفاظ على إحساس البروز دون عمق ثقيل
+            val layers = 4
             for (i in layers downTo 1) {
                 val ratio = i.toFloat() / layers.toFloat()
-                val dx = i * 0.34f * density
-                val dy = i * 0.42f * density
-                val r = (91 + (55 * (1f - ratio))).toInt()
-                val g = (54 + (43 * (1f - ratio))).toInt()
-                val b = (18 + (18 * (1f - ratio))).toInt()
+                val dx = i * 0.18f * density
+                val dy = i * 0.22f * density
+                val r = (112 + (38 * (1f - ratio))).toInt()
+                val g = (76 + (34 * (1f - ratio))).toInt()
+                val b = (30 + (16 * (1f - ratio))).toInt()
                 extrudePaint.color = Color.rgb(r, g, b)
                 canvas.drawText(label, cx + dx, baseline + dy, extrudePaint)
             }
 
-            // 2. حد خارجي بني داكن يحدد الحروف ويبرزها
+            // 3. حد خارجي بني داكن يحدد الحروف ويبرزها
             strokePaint.color = Color.parseColor("#65400F")
             canvas.drawText(label, cx, baseline, strokePaint)
 
-            // 3. انعكاس ضوئي عاجي رقيق على الحافة العلوية
+            // 4. انعكاس ضوئي عاجي رقيق على الحافة العلوية
             highlightPaint.color = Color.parseColor("#FFFFF0")
             canvas.drawText(label, cx - 0.45f * density, baseline - 0.75f * density, highlightPaint)
 
-            // 4. سطح ذهبي معدني متدرج: عاجي لامع ثم شامبين وذهب عميق
+            // 5. سطح ذهبي معدني متدرج: عاجي لامع ثم شامبين وذهب عميق
             facePaint.shader = LinearGradient(
                 0f,
                 baseline + fm.ascent,
