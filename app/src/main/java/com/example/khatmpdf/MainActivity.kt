@@ -11,6 +11,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfRenderer
@@ -373,7 +375,13 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(230), dp(230)).apply { gravity = Gravity.CENTER; bottomMargin = dp(12) })
 
         root.addView(TextView(this).apply { text = "Ameen Alkazme"; textSize = 23f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(16, 27, 53)); gravity = Gravity.CENTER }, matchWrap())
-        root.addView(TextView(this).apply { text = "حماية الصور والمستندات"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(55, 76, 112)); gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(12)) }, matchWrap())
+        root.addView(RoyalBlueTitleView(this).apply {
+            text = "حماية الصور والمستندات"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(12))
+        }, matchWrap())
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
@@ -926,5 +934,62 @@ class MainActivity : Activity() {
         activeScanToken?.cancel(); executor.shutdownNow(); previewExecutor.shutdownNow()
         processingDialog?.dismiss(); processingDialog = null
         super.onDestroy()
+    }
+}
+
+
+/** Royal-blue embossed title used only on the home screen. */
+private class RoyalBlueTitleView(context: android.content.Context) : TextView(context) {
+    override fun onDraw(canvas: Canvas) {
+        val originalColor = currentTextColor
+        val originalShader = paint.shader
+        val originalStyle = paint.style
+        val originalStrokeWidth = paint.strokeWidth
+        val originalShadowRadius = paint.shadowLayerRadius
+
+        // Raised metallic-blue edges: short, crisp offsets only; no shadow blur.
+        val depthColors = intArrayOf(
+            Color.rgb(7, 35, 91),
+            Color.rgb(10, 50, 125),
+            Color.rgb(15, 69, 151)
+        )
+        for (i in depthColors.indices) {
+            paint.shader = null
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.color = depthColors[i]
+            paint.clearShadowLayer()
+            val save = canvas.save()
+            canvas.translate(0f, (depthColors.size - i).toFloat() * resources.displayMetrics.density)
+            super.onDraw(canvas)
+            canvas.restoreToCount(save)
+        }
+
+        // Fine dark-blue contour, followed by a royal-blue metallic gradient.
+        paint.clearShadowLayer()
+        paint.shader = null
+        paint.style = android.graphics.Paint.Style.STROKE
+        paint.strokeWidth = resources.displayMetrics.density * 0.8f
+        paint.color = Color.rgb(5, 28, 76)
+        super.onDraw(canvas)
+
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, height.toFloat(),
+            intArrayOf(
+                Color.rgb(224, 241, 255),
+                Color.rgb(75, 151, 255),
+                Color.rgb(22, 83, 190),
+                Color.rgb(8, 43, 119)
+            ),
+            floatArrayOf(0f, 0.22f, 0.62f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        super.onDraw(canvas)
+
+        paint.shader = originalShader
+        paint.style = originalStyle
+        paint.strokeWidth = originalStrokeWidth
+        paint.color = originalColor
+        paint.clearShadowLayer()
     }
 }
