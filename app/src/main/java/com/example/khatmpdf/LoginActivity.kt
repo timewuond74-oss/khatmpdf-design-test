@@ -157,7 +157,7 @@ class LoginActivity : Activity() {
 
         // عبارة "حماية الصور والمستندات" بتأثير 3D بارز بخط jaridaheavy بتدرج أزرق ملكي عميق ولمعة بيضاء
         val royalTypeface = try {
-            ResourcesCompat.getFont(this, R.font.spbldjut0) ?: Typeface.DEFAULT_BOLD
+            ResourcesCompat.getFont(this, R.font.jaridaheavy) ?: Typeface.DEFAULT_BOLD
         } catch (_: Exception) {
             Typeface.DEFAULT_BOLD
         }
