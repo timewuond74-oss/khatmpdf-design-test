@@ -411,9 +411,8 @@ class LoginActivity : Activity() {
         if (backupFiles.isEmpty()) {
             AlertDialog.Builder(this)
                 .setTitle("مجلد النسخ الاحتياطي")
-                .setMessage("المجلد التالي لا يحتوي على ملفات نسخ احتياطية:\n${folder.absolutePath}")
-                .setPositiveButton("استعراض موقع آخر") { _, _ -> openBackupDocumentPicker() }
-                .setNegativeButton("إغلاق", null)
+                .setMessage("لا توجد نسخ احتياطية داخل مجلد النسخ الاحتياطي:\n${folder.absolutePath}")
+                .setPositiveButton("إغلاق", null)
                 .create().showStyled()
             return
         }
@@ -427,7 +426,6 @@ class LoginActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("اختر نسخة احتياطية")
             .setItems(labels) { _, which -> loadBackupFile(backupFiles[which]) }
-            .setNeutralButton("استعراض موقع آخر") { _, _ -> openBackupDocumentPicker() }
             .setNegativeButton("إغلاق", null)
             .create().showStyled()
     }
