@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- الألوان الأساسية القياسية -->
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="transparent">#00000000</color>
+
+    <!-- درجات الذهبي اللامع (Shiny Gold) -->
+    <color name="gold_primary">#FFD700</color>      <!-- ذهبي لامع قياسي (Classic Shiny Gold) -->
+    <color name="gold_light">#FFF099</color>        <!-- ذهبي فاتح للإضاءة واللمعة -->
+    <color name="gold_bright">#FFDF00</color>       <!-- ذهبي مشرق -->
+    <color name="gold_metallic">#D4AF37</color>     <!-- ذهبي معدني فاخر -->
+    <color name="gold_dark">#AA6C39</color>         <!-- ذهبي داكن للظلال والحدود -->
+    <color name="gold_bronze">#996515</color>       <!-- ذهبي برونزي عميق -->
+
+    <!-- ألوان مقترحة للخلفيات والنصوص (تتناسق مع الذهبي) -->
+    <color name="background_dark">#121212</color>   <!-- خلفية داكنة فخمة لإبراز الذهبي -->
+    <color name="surface_dark">#1E1E1E</color>      <!-- لون البطاقات والقوائم الداكنة -->
+    <color name="text_primary_dark">#FFFFFF</color> <!-- نص أبيض للوضع الليلي -->
+    <color name="text_secondary">#B3B3B3</color>    <!-- نص رمادي فرعي -->
+
+    <!-- ألوان الحالات والتنبيهات -->
+    <color name="success_green">#4CAF50</color>
+    <color name="error_red">#F44336</color>
+    <color name="warning_amber">#FFC107</color>
+</resources>
