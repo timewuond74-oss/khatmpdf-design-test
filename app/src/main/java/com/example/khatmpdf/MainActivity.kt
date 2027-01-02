@@ -358,39 +358,155 @@ class MainActivity : Activity() {
         currentScreen = "home"
         imageScreenActive = false
         CroppedComparisonManager.clearUiReferences()
-        val scroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = true; setBackgroundColor(Color.rgb(245, 247, 251)) }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            setBackgroundColor(Color.rgb(241, 245, 251))
+        }
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(20), dp(24), dp(24)); setBackgroundColor(Color.rgb(245, 247, 251))
+            setPadding(dp(20), dp(18), dp(20), dp(24))
+            setBackgroundColor(Color.rgb(241, 245, 251))
         }
         scroll.addView(root, ViewGroup.LayoutParams(-1, -1))
 
         root.addView(ImageView(this).apply {
-            setImageResource(R.drawable.home_brand); scaleType = ImageView.ScaleType.FIT_CENTER
-            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(24).toFloat() }
-            clipToOutline = true; elevation = dp(4).toFloat()
-        }, LinearLayout.LayoutParams(dp(230), dp(230)).apply { gravity = Gravity.CENTER; bottomMargin = dp(20) })
+            setImageResource(R.drawable.home_brand)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(22).toFloat() }
+            clipToOutline = true
+            elevation = dp(3).toFloat()
+        }, LinearLayout.LayoutParams(dp(205), dp(205)).apply {
+            gravity = Gravity.CENTER
+            bottomMargin = dp(18)
+        })
 
-        root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
-        root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
-        root.addView(primaryButton("الماسح الضوئي").apply { setOnClickListener { if (ensureLicense()) startActivity(Intent(this@MainActivity, ScannerActivity::class.java)) } }, matchWrap())
-        root.addView(coloredSecondaryButton("فحص ملف محمي (صورة أو PDF)", "#0099CC", "#0077A3", "#005C80", Color.WHITE).apply { setOnClickListener { startUnifiedForensicScan() } }, matchWrap())
-        root.addView(coloredSecondaryButton("استخراج العلامة بالمقارنة (لقطة مقصوصة)", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
-            setOnClickListener {
-                if (!ensureLicense()) return@setOnClickListener
-                currentScreen = "cropped_comparison"
-                CroppedComparisonManager.showScreen(this@MainActivity) { showHome() }
-            }
+        root.addView(TextView(this).apply {
+            text = "مركز الحماية والفحص"
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(23, 43, 76))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(14))
         }, matchWrap())
-        root.addView(coloredSecondaryButton("إدارة سجل المستلمين", "#32CD32", "#228B22", "#176B17", Color.WHITE).apply {
-            setOnClickListener { if (ensureLicense()) showRecipientRegistryScreen() }
-        }, matchWrap())
-        root.addView(coloredSecondaryButton("حول التطبيق ودليل الاستخدام", "#1E3A8A", "#0F2557", "#091638", Color.WHITE).apply {
-            setOnClickListener { AppHelpDialog.show(this@MainActivity) }
-        }, matchWrap())
+
+        root.addView(homeActionCard(
+            "الحماية", "حماية الملفات والصور", R.drawable.ic_home_protect, Color.rgb(190, 132, 28)
+        ) { showProtectionOptions() }, matchWrap())
+        root.addView(homeActionCard(
+            "الفحص والاستخراج", "فحص ملف محمي أو استخراج العلامة بالمقارنة", R.drawable.ic_home_scan, Color.rgb(0, 145, 195)
+        ) { showInspectionOptions() }, matchWrap())
+        root.addView(homeActionCard(
+            "إدارة سجل المستلمين", "إضافة المستلمين وتعديل بياناتهم", R.drawable.ic_home_recipients, Color.rgb(38, 151, 103)
+        ) { if (ensureLicense()) showRecipientRegistryScreen() }, matchWrap())
+        root.addView(homeActionCard(
+            "الماسح الضوئي", "مسح المستندات ضوئياً", R.drawable.ic_home_scanner, Color.rgb(91, 105, 190)
+        ) { if (ensureLicense()) startActivity(Intent(this@MainActivity, ScannerActivity::class.java)) }, matchWrap())
+        root.addView(homeActionCard(
+            "حول التطبيق", "معلومات التطبيق ودليل الاستخدام", R.drawable.ic_home_about, Color.rgb(76, 91, 117)
+        ) { AppHelpDialog.show(this@MainActivity) }, matchWrap())
 
         setContentView(scroll)
+    }
+
+    private fun homeActionCard(
+        title: String,
+        subtitle: String,
+        iconRes: Int,
+        accent: Int,
+        action: () -> Unit
+    ): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.WHITE, Color.rgb(246, 249, 253))).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.rgb(216, 225, 238))
+            }
+            elevation = dp(3).toFloat()
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+        val iconHolder = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(accent, adjustColor(accent, 0.72f))).apply {
+                cornerRadius = dp(15).toFloat()
+            }
+        }
+        iconHolder.addView(ImageView(this).apply {
+            setImageResource(iconRes)
+            setColorFilter(Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(31), dp(31)))
+        card.addView(iconHolder, LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(13) })
+
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        labels.addView(TextView(this).apply {
+            text = title; textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(27, 42, 72)); gravity = Gravity.START
+        }, matchWrap())
+        labels.addView(TextView(this).apply {
+            text = subtitle; textSize = 11.5f; maxLines = 2
+            setTextColor(Color.rgb(104, 117, 139)); gravity = Gravity.START
+            setPadding(0, dp(3), 0, 0)
+        }, matchWrap())
+        card.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(TextView(this).apply {
+            text = "‹"; textSize = 27f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(accent); gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(25), dp(44)))
+        return card
+    }
+
+    private fun adjustColor(color: Int, factor: Float): Int = Color.rgb(
+        (Color.red(color) * factor).toInt().coerceIn(0, 255),
+        (Color.green(color) * factor).toInt().coerceIn(0, 255),
+        (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+    )
+
+    private fun showProtectionOptions() {
+        if (!ensureLicense()) return
+        lateinit var dialog: AlertDialog
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+        }
+        content.addView(homeActionCard("حماية الملفات", "اختيار ملف PDF وإنشاء نسخة محمية", R.drawable.ic_home_protect, Color.rgb(190, 132, 28)) {
+            dialog.dismiss(); buildPdfScreen()
+        }, matchWrap())
+        content.addView(homeActionCard("حماية الصور", "اختيار صورة وزرع المعرف الجنائي", R.drawable.ic_home_photo, Color.rgb(0, 145, 195)) {
+            dialog.dismiss(); buildImagesScreen()
+        }, matchWrap())
+        dialog = AlertDialog.Builder(this).setTitle("خيارات الحماية").setView(content)
+            .setNegativeButton("إغلاق", null).create()
+        dialog.showStyled()
+    }
+
+    private fun showInspectionOptions() {
+        if (!ensureLicense()) return
+        lateinit var dialog: AlertDialog
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+        }
+        content.addView(homeActionCard("فحص ملف محمي", "التحقق من صورة أو ملف PDF واستخراج بيانات العلامة", R.drawable.ic_home_scan, Color.rgb(0, 145, 195)) {
+            dialog.dismiss(); startUnifiedForensicScan()
+        }, matchWrap())
+        content.addView(homeActionCard("استخراج العلامة بالمقارنة", "مطابقة لقطة شاشة مقصوصة مع الصورة أو الملف الأصلي", R.drawable.ic_home_compare, Color.rgb(25, 165, 190)) {
+            dialog.dismiss()
+            currentScreen = "cropped_comparison"
+            CroppedComparisonManager.showScreen(this@MainActivity) { showHome() }
+        }, matchWrap())
+        dialog = AlertDialog.Builder(this).setTitle("خيارات الفحص والاستخراج").setView(content)
+            .setNegativeButton("إغلاق", null).create()
+        dialog.showStyled()
     }
 
     private fun exportRecipientBackup() {
