@@ -10,7 +10,9 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.DragEvent
 import android.view.Gravity
+import android.view.ViewGroup
 import android.view.MotionEvent
 import android.view.View
 import android.widget.*
@@ -60,35 +62,40 @@ class ScannerActivity : Activity() {
 
     private fun showPages() {
         val root = column()
-        val list = column()
         val all = pages()
-        if (all.isEmpty()) list.addView(TextView(this).apply {
-            text = "صوّر المستند على خلفية تختلف عن لون الورقة"
-            textSize = 16f
-            gravity = Gravity.CENTER
-        })
+        root.addView(title(if (all.isEmpty()) "صوّر المستند على خلفية تختلف عن لون الورقة" else "اضغط مطولاً واسحب لتغيير الترتيب"))
+        val grid = GridLayout(this).apply { columnCount = 2 }
+        val cell = (resources.displayMetrics.widthPixels - dp(32)) / 2
         all.forEachIndexed { index, file ->
-            list.addView(ImageView(this).apply {
-                setImageBitmap(BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 4 }))
-                adjustViewBounds = true
-                contentDescription = "صفحة ${index + 1}"
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                addView(ImageView(context).apply {
+                    setImageBitmap(BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 3 }))
+                    setBackgroundColor(Color.WHITE)
+                    elevation = dp(4).toFloat()
+                }, LinearLayout.LayoutParams(-1, cell * 4 / 3))
+                addView(title("${index + 1}"))
                 setOnClickListener { pageMenu(file, index + 1) }
-            }, LinearLayout.LayoutParams(-1, -2))
-            val order = LinearLayout(this)
-            if (index > 0) order.button("▲ تقديم", "#5B6B8C", true) { swap(file, all[index - 1]) }
-            if (index < all.size - 1) order.button("▼ تأخير", "#5B6B8C", true) { swap(file, all[index + 1]) }
-            list.addView(order, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+                setOnLongClickListener { it.startDragAndDrop(null, View.DragShadowBuilder(it), index, 0); true }
+                setOnDragListener { _, event ->
+                    if (event.action == DragEvent.ACTION_DROP) move(event.localState as Int, index)
+                    true
+                }
+            }
+            grid.addView(card, ViewGroup.LayoutParams(cell, -2))
         }
-        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(ScrollView(this).apply { addView(grid) }, LinearLayout.LayoutParams(-1, 0, 1f))
         val row = LinearLayout(this)
-        row.button("الكاميرا", "#1953CD", true) {
+        row.button("📷 الكاميرا", "#0F9D8A", true) {
             val uri = uriOf(capture)
             val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
                 .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             intent.clipData = ClipData.newRawUri("scan", uri)
             try { startActivityForResult(intent, 1) } catch (_: Exception) { toast("لا يوجد تطبيق كاميرا") }
         }
-        row.button("المعرض", "#21784A", true) {
+        row.button("🖼 المعرض", "#1953CD", true) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 2)
         }
         root.addView(row)
@@ -96,12 +103,22 @@ class ScannerActivity : Activity() {
         setContentView(root)
     }
 
-    /** يتبادل ترتيب صفحتين بتبادل اسمي ملفيهما. */
-    private fun swap(first: File, second: File) {
-        val temporary = File(folder, "swap.tmp")
-        val ok = first.renameTo(temporary) && second.renameTo(first) && temporary.renameTo(second)
-        if (!ok) toast("تعذر تغيير الترتيب")
-        showPages()
+    private fun title(value: String) = TextView(this).apply {
+        text = value
+        textSize = 15f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setTextColor(Color.rgb(16, 27, 53))
+        setPadding(0, dp(6), 0, dp(6))
+    }
+
+    private fun move(from: Int, to: Int) {
+        if (from == to) return
+        val order = pages().toMutableList()
+        order.add(to, order.removeAt(from))
+        val staged = order.mapIndexed { i, file -> File(folder, "tmp_$i").also { file.renameTo(it) } }
+        staged.forEachIndexed { i, file -> file.renameTo(File(folder, String.format(Locale.US, "page_%04d.jpg", i))) }
+        window.decorView.post { showPages() }
     }
 
     private fun askName() {
@@ -128,7 +145,7 @@ class ScannerActivity : Activity() {
                 work({
                     val source = BitmapFactory.decodeFile(file.path)
                     val turned = Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { postRotate(90f) }, true)
-                    file.outputStream().use { turned.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+                    file.outputStream().use { turned.compress(Bitmap.CompressFormat.JPEG, 96, it) }
                 }) { showPages() }
             }
             .setNegativeButton("حذف") { _, _ -> file.delete(); showPages() }
@@ -145,10 +162,10 @@ class ScannerActivity : Activity() {
         work({
             val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val scale = minOf(1f, 2600f / maxOf(info.size.width, info.size.height))
+                val scale = minOf(1f, 3400f / maxOf(info.size.width, info.size.height))
                 decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
             }
-            val f = 400f / maxOf(bitmap.width, bitmap.height)
+            val f = 600f / maxOf(bitmap.width, bitmap.height)
             val small = Bitmap.createScaledBitmap(bitmap, (bitmap.width * f).toInt(), (bitmap.height * f).toInt(), true)
             val pixels = IntArray(small.width * small.height)
             small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
@@ -162,64 +179,134 @@ class ScannerActivity : Activity() {
         }) { showCrop(image!!, corners) }
     }
 
+    private val filterNames = listOf("أصلي", "تلقائي", "تفتيح", "ألوان سحرية", "بدون ظل", "رمادي", "أبيض وأسود", "توفير الحبر")
+
     private fun showCrop(bitmap: Bitmap, corners: FloatArray) {
-        val root = column()
+        val root = column().apply { setBackgroundColor(Color.rgb(24, 28, 36)) }
         root.addView(CropView(bitmap, corners), LinearLayout.LayoutParams(-1, 0, 1f))
-        val names = listOf("أصلي", "محسّن", "أبيض وأسود")
         val row = LinearLayout(this)
-        fun filters() {
-            row.removeAllViews()
-            names.forEachIndexed { i, name -> row.button(name, if (i == mode) "#1953CD" else "#8A96AD", true) { mode = i; filters() } }
+        row.button("إعادة", "#5B6B8C", true) { showPages() }
+        row.button("الصورة كاملة", "#5B6B8C", true) {
+            val w = bitmap.width.toFloat()
+            val h = bitmap.height.toFloat()
+            showCrop(bitmap, floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h))
         }
-        filters()
+        row.button("التالي ✓", "#0F9D8A", true) {
+            var flat: Bitmap? = null
+            work({ flat = flatten(bitmap, corners) }) { showFilters(flat!!) }
+        }
         root.addView(row)
-        root.button("اعتماد الصفحة", "#21784A") {
-            work({
-                val flat = enhance(flatten(bitmap, corners), mode)
-                File(folder, "page_${System.currentTimeMillis()}.jpg").outputStream()
-                    .use { flat.compress(Bitmap.CompressFormat.JPEG, 94, it) }
-            }) { showPages() }
-        }
-        root.button("إلغاء", "#C62828") { showPages() }
         setContentView(root)
     }
 
-    /** صورة مع أربع زوايا قابلة للسحب. */
+    private fun showFilters(source: Bitmap) {
+        var page = source
+        var selected = 1
+        val root = column().apply { setBackgroundColor(Color.rgb(24, 28, 36)) }
+        val preview = ImageView(this)
+        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
+        val strip = LinearLayout(this)
+        root.addView(HorizontalScrollView(this).apply { addView(strip) })
+        fun render() {
+            var shown: Bitmap? = null
+            work({ shown = enhance(page, selected) }) { preview.setImageBitmap(shown) }
+        }
+        fun thumbnails() {
+            strip.removeAllViews()
+            val f = 180f / maxOf(page.width, page.height)
+            val small = Bitmap.createScaledBitmap(page, (page.width * f).toInt().coerceAtLeast(1), (page.height * f).toInt().coerceAtLeast(1), true)
+            filterNames.forEachIndexed { i, name ->
+                val item = column().apply {
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                    setBackgroundColor(Color.TRANSPARENT)
+                    addView(ImageView(context).apply { setImageBitmap(enhance(small, i)) }, LinearLayout.LayoutParams(dp(64), dp(80)))
+                    addView(title(name).apply { setTextColor(Color.WHITE); textSize = 11f })
+                    setOnClickListener { selected = i; render() }
+                }
+                strip.addView(item, dp(80), -2)
+            }
+        }
+        val row = LinearLayout(this)
+        row.button("⟳ تدوير", "#5B6B8C", true) {
+            page = Bitmap.createBitmap(page, 0, 0, page.width, page.height, Matrix().apply { postRotate(90f) }, true)
+            thumbnails()
+            render()
+        }
+        row.button("حفظ الصفحة ✓", "#0F9D8A", true) {
+            work({
+                File(folder, "page_${System.currentTimeMillis()}.jpg").outputStream()
+                    .use { enhance(page, selected).compress(Bitmap.CompressFormat.JPEG, 96, it) }
+            }) { showPages() }
+        }
+        root.addView(row)
+        setContentView(root)
+        thumbnails()
+        render()
+    }
+
+    /** أربع زوايا وأربع نقاط وسط لسحب الضلع كاملاً، مع عدسة مكبرة. */
     private inner class CropView(val bitmap: Bitmap, val q: FloatArray) : View(this@ScannerActivity) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val shown = RectF()
         private var active = -1
         private var scale = 1f
+        private var lastX = 0f
+        private var lastY = 0f
+
+        /** المقابض 0..3 زوايا، و4..7 منتصفات الأضلاع. */
+        private fun handle(i: Int): PointF =
+            if (i < 4) PointF(q[i * 2], q[i * 2 + 1])
+            else PointF((q[(i - 4) * 2] + q[(i - 3) % 4 * 2]) / 2, (q[(i - 4) * 2 + 1] + q[(i - 3) % 4 * 2 + 1]) / 2)
 
         override fun onDraw(canvas: Canvas) {
-            val pad = dp(14).toFloat()
+            val pad = dp(18).toFloat()
             scale = minOf((width - 2 * pad) / bitmap.width, (height - 2 * pad) / bitmap.height)
             val left = (width - bitmap.width * scale) / 2
             val top = (height - bitmap.height * scale) / 2
             shown.set(left, top, left + bitmap.width * scale, top + bitmap.height * scale)
             canvas.drawBitmap(bitmap, null, shown, paint)
-            paint.color = Color.rgb(255, 193, 7)
-            paint.strokeWidth = dp(3).toFloat()
+            paint.color = Color.rgb(20, 200, 170)
+            paint.strokeWidth = dp(2).toFloat()
             for (i in 0 until 4) {
-                val j = (i + 1) % 4
-                val x = left + q[i * 2] * scale
-                val y = top + q[i * 2 + 1] * scale
-                canvas.drawLine(x, y, left + q[j * 2] * scale, top + q[j * 2 + 1] * scale, paint)
-                canvas.drawCircle(x, y, dp(11).toFloat(), paint)
+                val a = handle(i)
+                val b = handle((i + 1) % 4)
+                canvas.drawLine(left + a.x * scale, top + a.y * scale, left + b.x * scale, top + b.y * scale, paint)
+            }
+            for (i in 0 until 8) {
+                val p = handle(i)
+                canvas.drawCircle(left + p.x * scale, top + p.y * scale, dp(if (i < 4) 11 else 8).toFloat(), paint)
+            }
+            if (active >= 0) {
+                val p = handle(active)
+                val radius = dp(56).toFloat()
+                val cx = if (left + p.x * scale < width / 2) width - radius - pad else radius + pad
+                canvas.save()
+                canvas.clipPath(Path().apply { addCircle(cx, radius + pad, radius, Path.Direction.CW) })
+                canvas.translate(cx - p.x * scale * 3, radius + pad - p.y * scale * 3)
+                canvas.scale(scale * 3, scale * 3)
+                canvas.drawBitmap(bitmap, 0f, 0f, paint)
+                canvas.restore()
+                canvas.drawCircle(cx, radius + pad, dp(4).toFloat(), paint)
             }
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val x = (event.x - shown.left) / scale
             val y = (event.y - shown.top) / scale
-            if (event.action == MotionEvent.ACTION_DOWN) {
-                active = (0 until 4).minByOrNull { hypot(q[it * 2] - x, q[it * 2 + 1] - y) } ?: -1
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> active = (0 until 8).minByOrNull { handle(it).let { p -> hypot(p.x - x, p.y - y) } } ?: -1
+                MotionEvent.ACTION_MOVE -> {
+                    val corners = if (active < 4) listOf(active) else listOf(active - 4, (active - 3) % 4)
+                    corners.forEach {
+                        q[it * 2] = (q[it * 2] + x - lastX).coerceIn(0f, bitmap.width.toFloat())
+                        q[it * 2 + 1] = (q[it * 2 + 1] + y - lastY).coerceIn(0f, bitmap.height.toFloat())
+                    }
+                }
+                else -> active = -1
             }
-            if (active >= 0) {
-                q[active * 2] = x.coerceIn(0f, bitmap.width.toFloat())
-                q[active * 2 + 1] = y.coerceIn(0f, bitmap.height.toFloat())
-                invalidate()
-            }
+            lastX = x
+            lastY = y
+            invalidate()
             return true
         }
     }
@@ -239,38 +326,60 @@ class ScannerActivity : Activity() {
         return out
     }
 
-    /** يزيل الظلال بقسمة كل بكسل على إضاءة الورقة حوله. */
+    /** فلاتر المسح: إزالة الظل بقسمة البكسل على إضاءة الورقة، ثم التباين والحدة. */
     private fun enhance(page: Bitmap, mode: Int): Bitmap {
         if (mode == 0) return page
         val w = page.width
         val h = page.height
         val pixels = IntArray(w * h)
         page.getPixels(pixels, 0, w, 0, 0, w, h)
-        val tw = w / 48 + 1
-        val th = h / 48 + 1
+        val block = maxOf(8, maxOf(w, h) / 60)
+        val tw = w / block + 1
+        val th = h / block + 1
         val paper = IntArray(tw * th) { 64 }
         for (y in 0 until h step 2) for (x in 0 until w step 2) {
-            val i = y / 48 * tw + x / 48
+            val i = y / block * tw + x / block
             paper[i] = maxOf(paper[i], luma(pixels[y * w + x]))
         }
         val grid = Bitmap.createBitmap(IntArray(tw * th) { Color.rgb(paper[it], paper[it], paper[it]) }, tw, th, Bitmap.Config.ARGB_8888)
         val light = Bitmap.createScaledBitmap(grid, w, h, true)
         val row = IntArray(w)
+        val out = IntArray(w * h)
         for (y in 0 until h) {
             light.getPixels(row, 0, w, 0, y, w, 1)
             for (x in 0 until w) {
                 val i = y * w + x
-                val bg = Color.red(row[x]).coerceAtLeast(64)
-                fun fix(v: Int) = ((v * 255 / bg - 35) * 255 / 190).coerceIn(0, 255)
                 val p = pixels[i]
-                pixels[i] = if (mode == 1) Color.rgb(fix(Color.red(p)), fix(Color.green(p)), fix(Color.blue(p)))
-                else {
-                    val v = ((luma(p) * 255 / bg - 150) * 4).coerceIn(0, 255)
-                    Color.rgb(v, v, v)
+                // الحدة: الفرق بين البكسل ومتوسط جيرانه
+                val detail = if (x > 0 && y > 0 && x < w - 1 && y < h - 1)
+                    (4 * luma(p) - luma(pixels[i - 1]) - luma(pixels[i + 1]) - luma(pixels[i - w]) - luma(pixels[i + w])) / 5 else 0
+                val bg = if (mode == 2) 225 else Color.red(row[x]).coerceAtLeast(64)
+                var r = Color.red(p) * 255 / bg
+                var g = Color.green(p) * 255 / bg
+                var b = Color.blue(p) * 255 / bg
+                fun curve(v: Int, black: Int, white: Int) = ((v + detail - black) * 255 / (white - black)).coerceIn(0, 255)
+                val gray = (r * 77 + g * 150 + b * 29) shr 8
+                out[i] = when (mode) {
+                    1 -> Color.rgb(curve(r, 25, 238), curve(g, 25, 238), curve(b, 25, 238))
+                    2, 4 -> Color.rgb(curve(r, 0, 250), curve(g, 0, 250), curve(b, 0, 250))
+                    3 -> {
+                        r += (r - gray) / 2
+                        g += (g - gray) / 2
+                        b += (b - gray) / 2
+                        Color.rgb(curve(r, 50, 225), curve(g, 50, 225), curve(b, 50, 225))
+                    }
+                    else -> {
+                        val v = when (mode) {
+                            5 -> curve(gray, 20, 240)
+                            6 -> curve(gray, 150, 215)
+                            else -> curve(gray, 60, 180) / 2 + 128
+                        }
+                        Color.rgb(v, v, v)
+                    }
                 }
             }
         }
-        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
     private fun makePdf(name: String) {

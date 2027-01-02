@@ -32,6 +32,8 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
+import java.io.FileInputStream
 
 class LoginActivity : Activity() {
 
@@ -241,15 +243,7 @@ class LoginActivity : Activity() {
         card.addView(btnChange, matchWrap())
 
         val btnRestore = coloredButton("استعادة نسخة احتياطية", "#34A866", "#21784A", "#175A37").apply {
-            setOnClickListener {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                @Suppress("DEPRECATION")
-                startActivityForResult(intent, REQ_RESTORE_BACKUP)
-            }
+            setOnClickListener { openBackupFolder() }
         }
         card.addView(btnRestore, matchWrap())
 
@@ -400,47 +394,176 @@ class LoginActivity : Activity() {
         }
     }
 
-    private fun handleRestoreFile(uri: Uri) {
-        try {
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: throw IllegalStateException("تعذر قراءة ملف النسخة الاحتياطية")
-            val text = String(bytes, Charsets.UTF_8).trim()
+    /** يعرض محتويات مجلد النسخ الاحتياطي الخاص بالتطبيق مباشرة بدلاً من فتح مستعرض عام. */
+    private fun openBackupFolder() {
+        if (!AppStorageManager.hasStoragePermission(this)) {
+            Toast.makeText(this, "امنح إذن الوصول إلى التخزين لفتح مجلد النسخ الاحتياطي، ثم اضغط الزر مرة أخرى", Toast.LENGTH_LONG).show()
+            AppStorageManager.requestStoragePermissionIfNeeded(this)
+            return
+        }
 
-            if (text.startsWith("{")) {
-                val count = AutoBackupManager.restoreFullBackupJson(this, text)
-                Toast.makeText(this, "تمت استعادة النسخة بنجاح ($count مستلم) وتحديث بيانات الدخول", Toast.LENGTH_LONG).show()
-                return
-            }
+        val folder = AppStorageManager.getSubfolder(AppStorageManager.BACKUP_SUBFOLDER)
+        val backupFiles = folder.listFiles()
+            ?.filter { it.isFile && (it.extension.equals("krb", true) || it.extension.equals("json", true)) }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
 
-            val passInput = EditText(this).apply {
-                hint = "كلمة مرور النسخة الاحتياطية"
-                centerText()
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                setSingleLine(true)
-            }
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(10), dp(20), dp(4))
-                addView(passInput, matchWrap())
-            }
+        if (backupFiles.isEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle("فك تشفير النسخة الاحتياطية")
-                .setView(box)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("استعادة") { _, _ ->
-                    try {
-                        val plain = RecipientBackupCrypto.decrypt(bytes, passInput.text.toString().toCharArray())
-                        val count = AutoBackupManager.restoreFullBackupJson(this, String(plain, Charsets.UTF_8))
-                        AutoBackupManager.rememberPassword(this, passInput.text.toString())
-                        Toast.makeText(this, "تمت استعادة $count مستلماً بنجاح", Toast.LENGTH_LONG).show()
-                    } catch (e: Exception) {
-                        Toast.makeText(this, e.localizedMessage ?: "كلمة المرور غير صحيحة", Toast.LENGTH_LONG).show()
+                .setTitle("مجلد النسخ الاحتياطي")
+                .setMessage("المجلد التالي لا يحتوي على ملفات نسخ احتياطية:\n${folder.absolutePath}")
+                .setPositiveButton("استعراض موقع آخر") { _, _ -> openBackupDocumentPicker() }
+                .setNegativeButton("إغلاق", null)
+                .create().showStyled()
+            return
+        }
+
+        val labels = backupFiles.map { file ->
+            val date = java.text.SimpleDateFormat("yyyy/MM/dd  HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date(file.lastModified()))
+            "${file.name}\n$date  •  ${android.text.format.Formatter.formatShortFileSize(this, file.length())}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("اختر نسخة احتياطية")
+            .setItems(labels) { _, which -> loadBackupFile(backupFiles[which]) }
+            .setNeutralButton("استعراض موقع آخر") { _, _ -> openBackupDocumentPicker() }
+            .setNegativeButton("إغلاق", null)
+            .create().showStyled()
+    }
+
+    private fun openBackupDocumentPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, REQ_RESTORE_BACKUP)
+    }
+
+    private fun loadBackupFile(file: File) {
+        loadBackupBytes {
+            FileInputStream(file).use { it.readBytes() }
+        }
+    }
+
+    private fun handleRestoreFile(uri: Uri) {
+        loadBackupBytes {
+            contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("تعذر قراءة ملف النسخة الاحتياطية")
+        }
+    }
+
+    /** القراءة والتحقق وفك التشفير والاستعادة تتم خارج خيط الواجهة لتجنب تجمد زر الاستعادة. */
+    private fun loadBackupBytes(read: () -> ByteArray) {
+        val progress = AlertDialog.Builder(this)
+            .setTitle("جاري تجهيز النسخة")
+            .setMessage("يرجى الانتظار...")
+            .setCancelable(false)
+            .create()
+        progress.showStyled()
+
+        Thread {
+            try {
+                val bytes = read()
+                val text = String(bytes, Charsets.UTF_8).trim()
+                if (text.startsWith("{")) {
+                    val count = AutoBackupManager.restoreFullBackupJson(this, text)
+                    runOnUiThread {
+                        if (!isFinishing) {
+                            progress.dismiss()
+                            Toast.makeText(this, "تمت استعادة النسخة بنجاح ($count مستلم) وتحديث بيانات الدخول", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } else {
+                    runOnUiThread {
+                        if (!isFinishing) {
+                            progress.dismiss()
+                            showRestorePasswordDialog(bytes)
+                        }
                     }
                 }
-                .create().showStyled()
-        } catch (e: Exception) {
-            Toast.makeText(this, e.localizedMessage ?: "ملف النسخة الاحتياطية غير صالح", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (!isFinishing) {
+                        progress.dismiss()
+                        Toast.makeText(this, e.localizedMessage ?: "تعذر فتح ملف النسخة الاحتياطية", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun showRestorePasswordDialog(bytes: ByteArray) {
+        val passInput = EditText(this).apply {
+            hint = "كلمة مرور النسخة الاحتياطية"
+            gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
         }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(4))
+            addView(passInput, matchWrap())
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("فك تشفير النسخة الاحتياطية")
+            .setView(box)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("استعادة", null)
+            .create()
+
+        dialog.setOnShowListener {
+            val restoreButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            restoreButton.setOnClickListener {
+                val password = passInput.text.toString()
+                if (password.isBlank()) {
+                    passInput.error = "أدخل كلمة المرور"
+                    return@setOnClickListener
+                }
+                restoreButton.isEnabled = false
+                restoreButton.text = "جارٍ الاستعادة..."
+                val progress = AlertDialog.Builder(this)
+                    .setTitle("جاري استعادة النسخة")
+                    .setMessage("يتم التحقق من كلمة المرور واستعادة البيانات. يرجى عدم إغلاق التطبيق.")
+                    .setCancelable(false)
+                    .create()
+                progress.showStyled()
+
+                Thread {
+                    try {
+                        val passwordChars = password.toCharArray()
+                        val plain = try {
+                            RecipientBackupCrypto.decrypt(bytes, passwordChars)
+                        } finally {
+                            passwordChars.fill('\u0000')
+                        }
+                        val count = AutoBackupManager.restoreFullBackupJson(this, String(plain, Charsets.UTF_8))
+                        AutoBackupManager.rememberPassword(this, password)
+                        plain.fill(0)
+                        runOnUiThread {
+                            if (!isFinishing) {
+                                progress.dismiss()
+                                dialog.dismiss()
+                                Toast.makeText(this, "تمت استعادة $count مستلماً بنجاح", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            if (!isFinishing) {
+                                progress.dismiss()
+                                restoreButton.isEnabled = true
+                                restoreButton.text = "استعادة"
+                                Toast.makeText(this, e.localizedMessage ?: "تعذرت استعادة النسخة الاحتياطية", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }.start()
+            }
+        }
+        dialog.showStyled()
     }
 
     private fun showChangeCredentialsDialog(prefs: android.content.SharedPreferences) {
