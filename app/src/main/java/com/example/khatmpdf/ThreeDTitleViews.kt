@@ -13,7 +13,7 @@ import android.view.View
 /**
  * مكوّنات رسم النصوص ثلاثية الأبعاد (3D) المتناسقة مع هوية التطبيق:
  * 1. ThreeDGoldSubtitleView: لشاشة البداية (خط arialbd بتدرج ذهبي لامع ولمعة علوية).
- * 2. ThreeDRoyalTitleView: لواجهة تسجيل الدخول (خط spbldjut0 بتدرج أزرق ملكي عميق ولمعة بيضاء).
+ * 2. ThreeDRoyalTitleView: لواجهة تسجيل الدخول (خط jaridaheavy بتدرج أزرق ملكي عميق ولمعة بيضاء).
  * 3. ThreeDMainSubtitleView: للواجهة الرئيسية (خط jaridaheavy بتدرج أبيض ثلجي وسماوي فاتح وعمق كحلي).
  */
 class ThreeDGoldSubtitleView(context: Context, private val label: String) : View(context) {
