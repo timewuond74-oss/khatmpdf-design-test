@@ -372,8 +372,10 @@ class MainActivity : Activity() {
             clipToOutline = true; elevation = dp(4).toFloat()
         }, LinearLayout.LayoutParams(dp(230), dp(230)).apply { gravity = Gravity.CENTER; bottomMargin = dp(12) })
 
-        root.addView(TextView(this).apply { text = "Ameen Alkazme"; textSize = 23f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(16, 27, 53)); gravity = Gravity.CENTER }, matchWrap())
-        root.addView(ThreeDMainSubtitleView(this, "حماية الصور والمستندات"), LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(2); bottomMargin = dp(10) })
+        root.addView(ImageView(this).apply {
+            setImageResource(R.drawable.home_title_gold); scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "حماية الصور والمستندات"
+        }, LinearLayout.LayoutParams(-1, dp(124)).apply { bottomMargin = dp(12) })
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
