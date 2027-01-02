@@ -477,7 +477,7 @@ class MainActivity : Activity() {
         val formActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         formActions.addView(primaryButton("حفظ").apply {
             setOnClickListener {
-                val name = nameInput.text.toString().trim().replace(Regex("\s+"), " ")
+                val name = nameInput.text.toString().trim().replace(Regex("\\s+"), " ")
                 val phone = phoneInput.text.toString().trim().takeIf { it.isNotEmpty() }
                 if (name.isBlank()) { nameInput.error = "أدخل اسم المستلم"; return@setOnClickListener }
                 try {
@@ -839,7 +839,7 @@ class MainActivity : Activity() {
         executor.execute {
             try {
                 val descriptor = contentResolver.openFileDescriptor(sourceUri, "r") ?: throw IllegalStateException("تعذر فتح ملف PDF المختار")
-                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }.replace("/", "_").replace("\", "_")
+                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }.replace("/", "_").replace("\\", "_")
                 val outputDir = File(cacheDir, "forensic-protected-pdf").apply { mkdirs() }
                 val originalName = selectedName.replace("/", "_")
                 val outputFile = File(outputDir, if (originalName.endsWith(".pdf", true)) originalName else "$base.pdf")
