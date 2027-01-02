@@ -374,6 +374,7 @@ class MainActivity : Activity() {
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
+        root.addView(primaryButton("الماسح الضوئي").apply { setOnClickListener { if (ensureLicense()) startActivity(Intent(this@MainActivity, ScannerActivity::class.java)) } }, matchWrap())
         root.addView(coloredSecondaryButton("فحص ملف محمي (صورة أو PDF)", "#0099CC", "#0077A3", "#005C80", Color.WHITE).apply { setOnClickListener { startUnifiedForensicScan() } }, matchWrap())
         root.addView(coloredSecondaryButton("استخراج العلامة بالمقارنة (لقطة مقصوصة)", "#00BFFF", "#009ACD", "#007FA8", Color.WHITE).apply {
             setOnClickListener {
