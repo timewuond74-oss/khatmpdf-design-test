@@ -1,7 +1,5 @@
 package com.example.khatmpdf
 
-import android.graphics.Bitmap
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -119,58 +117,4 @@ data class ForensicScanResult(
             "A recipient ID may only be returned for a verified match"
         }
     }
-}
-
-/** Result for one independently analyzed page in a multi-page screenshot. */
-data class ForensicPageScanResult(
-    val pageOrdinal: Int,
-    val result: ForensicScanResult
-) {
-    init {
-        require(pageOrdinal >= 0)
-    }
-}
-
-interface ForensicEmbeddingEngine {
-    fun embedImage(
-        source: Bitmap,
-        recipientId: String,
-        cancellation: ForensicCancellationToken,
-        onProgress: (ForensicProgress) -> Unit = {}
-    ): Bitmap
-
-    fun embedPdf(
-        source: File,
-        recipientId: String,
-        destination: File,
-        cancellation: ForensicCancellationToken,
-        onProgress: (ForensicProgress) -> Unit = {}
-    )
-}
-
-interface ForensicExtractionEngine {
-    fun inspectImage(
-        source: Bitmap,
-        cancellation: ForensicCancellationToken,
-        onProgress: (ForensicProgress) -> Unit = {}
-    ): ForensicScanResult
-
-    fun inspectPdf(
-        source: File,
-        cancellation: ForensicCancellationToken,
-        onProgress: (ForensicProgress) -> Unit = {}
-    ): List<ForensicPageScanResult>
-}
-
-/**
- * Separate screenshot-localization/recovery path. It decodes the same
- * recipient payload contract as direct extraction, but does not delegate
- * geometric localization to the original-image engine.
- */
-interface PdfScreenshotRecoveryEngine {
-    fun recoverPageScreenshot(
-        screenshot: Bitmap,
-        cancellation: ForensicCancellationToken,
-        onProgress: (ForensicProgress) -> Unit = {}
-    ): List<ForensicPageScanResult>
 }
