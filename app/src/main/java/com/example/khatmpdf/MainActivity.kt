@@ -370,12 +370,7 @@ class MainActivity : Activity() {
             setImageResource(R.drawable.home_brand); scaleType = ImageView.ScaleType.FIT_CENTER
             background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(24).toFloat() }
             clipToOutline = true; elevation = dp(4).toFloat()
-        }, LinearLayout.LayoutParams(dp(230), dp(230)).apply { gravity = Gravity.CENTER; bottomMargin = dp(12) })
-
-        root.addView(ImageView(this).apply {
-            setImageResource(R.drawable.home_title_gold); scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "حماية الصور والمستندات"
-        }, LinearLayout.LayoutParams(-1, dp(124)).apply { bottomMargin = dp(12) })
+        }, LinearLayout.LayoutParams(dp(230), dp(230)).apply { gravity = Gravity.CENTER; bottomMargin = dp(20) })
 
         root.addView(primaryButton("حماية ملفات PDF").apply { setOnClickListener { buildPdfScreen() } }, matchWrap())
         root.addView(primaryButton("حماية الصور").apply { setOnClickListener { buildImagesScreen() } }, matchWrap())
@@ -479,7 +474,7 @@ class MainActivity : Activity() {
         val formActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         formActions.addView(primaryButton("حفظ").apply {
             setOnClickListener {
-                val name = nameInput.text.toString().trim().replace(Regex("\\s+"), " ")
+                val name = nameInput.text.toString().trim().replace(Regex("\s+"), " ")
                 val phone = phoneInput.text.toString().trim().takeIf { it.isNotEmpty() }
                 if (name.isBlank()) { nameInput.error = "أدخل اسم المستلم"; return@setOnClickListener }
                 try {
@@ -841,7 +836,7 @@ class MainActivity : Activity() {
         executor.execute {
             try {
                 val descriptor = contentResolver.openFileDescriptor(sourceUri, "r") ?: throw IllegalStateException("تعذر فتح ملف PDF المختار")
-                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }.replace("/", "_").replace("\\", "_")
+                val base = selectedName.substringBeforeLast('.', selectedName).ifBlank { "document" }.replace("/", "_").replace("\", "_")
                 val outputDir = File(cacheDir, "forensic-protected-pdf").apply { mkdirs() }
                 val originalName = selectedName.replace("/", "_")
                 val outputFile = File(outputDir, if (originalName.endsWith(".pdf", true)) originalName else "$base.pdf")
